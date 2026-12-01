@@ -1002,6 +1002,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: `/api/tenko/sessions/${MID}/cancel` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/interrupt` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/resume` },
+    // IT点呼の画面の遠隔点呼の試験が相手の営業所を選ぶ (一覧の GET だけ)
+    { method: "GET", path: "/api/tenko/offices" },
   ];
 
   for (const { method, path } of MONITOR_ROUTES) {

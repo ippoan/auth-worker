@@ -378,6 +378,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/judgment$`) },
   // 対面点呼に切り替えた点呼の判定の前に、車両と運行管理者の所属営業所の照合を見る (判定の画面が表示する)
   { method: "GET", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/in-person-scope$`) },
+  // IT点呼の画面の「遠隔点呼の試験」が相手の営業所を選び、その営業所の端末の拠点カメラを出す (一覧の GET だけ。書き込みは開けない)
+  { method: "GET", pattern: /^\/api\/tenko\/offices$/ },
   // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開 (上の doc)
   { method: "POST", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/(cancel|interrupt|resume)$`) },
   { method: "POST", pattern: /^\/api\/timecard\/cards\/lookup$/ },

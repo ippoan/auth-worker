@@ -3268,7 +3268,7 @@ describe("点呼の読み取りと管理 → ALC_TENKO binding (W7a、Refs ippoa
     ["/api/tenko/filing-archives/2099123123595900123", "GET", []],
     ["/api/tenko/filing-archives/2099123123595900E", "GET", []],
     [`/api/tenko/filing-archives/1767225600000-${ID}`, "GET", []],
-    ["/api/tenko/offices", "GET", ["browser"]],
+    ["/api/tenko/offices", "GET", ["browser", "device"]],
     ["/api/tenko/offices", "POST", ["browser"]],
     ["/api/tenko/offices", "PUT", []],
     [`/api/tenko/offices/${ID}`, "PUT", ["browser"]],
