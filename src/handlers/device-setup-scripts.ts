@@ -9,6 +9,7 @@
  * - `KEY_REWRITE_SCRIPT`: `ISSUER`、`resultEl` (#result)、`KNOWN`、#rewrite-kind、`PAIRABLE_KINDS`、
  *   `loadAlarmKeys()`・`loadDevices()` (一覧の読み直し。一覧の無いページは何もしない関数)。端末の鍵も持つ機種
  *   (PAIRABLE_KINDS) を書き直すときだけ `kindSel`・`syncPrinterRow`・`syncSiteHubRow`・`run` (/device/setup にだけ在る)
+ *   #replug-cancel (USB の挿し直しの待ちの「やめる」) と `.replug` の見た目は /device/setup/vein にだけ在る (無くても動く)
  */
 
 /** 機体のシリアルの行のうち解釈するもの (`KNOWN`)。 */
@@ -16,29 +17,42 @@ export const SERIAL_KNOWN_SCRIPT = `// CoreS3 は ESP-IDF ログが混在する�
 // PRINTER は PRINTER STATUS / PRINTER ADDR コマンドの応答表示用 (印刷ブリッジ)
 const KNOWN = /^(OK|ERR|AUTH|EVT|WS|STATUS|PONG|CFG|PRINTER)\\b/;`;
 
+/** 試し用の登録の ID と撮る本数 (`veinStatsHtml` の 2 つの形で共有)。 */
+const VEIN_ENROLL_INPUTS = `<label>ID <input id="vein-stats-enroll-id" value="50" size="3" inputmode="numeric"></label>
+<label style="margin-left:.5rem">撮る本数 <select id="vein-stats-enroll-count" disabled>
+  <option value="4">4 (既定)</option><option value="5">5</option><option value="6">6</option>
+</select></label>`;
+
 /**
  * 指静脈の照合の数値の操作欄と表 (Refs ippoan/alc-app-s3#352)。
- * full = false は「つなぐ」「1:N で照合」「切る」だけ (/device/setup/vein の確かめる手順)。
+ * full = true は /device/setup の全部 (1:1 照合・照合の厳しさ・試し用の登録)。full = false は /device/setup/vein の
+ * 確かめる手順で、「つなぐ → 試し用の登録 → 1:N で照合 → この ID を消す → 切る」の順に並べる (Refs ippoan/auth-worker#776)。
+ * 要素の id と script (`VEIN_STATS_SCRIPT`) はどちらも同じ。
  */
 export function veinStatsHtml(full: boolean): string {
-  return `<p><button id="vein-stats-connect">つなぐ</button>
+  const controls = full
+    ? `<p><button id="vein-stats-connect">つなぐ</button>
 <button id="vein-stats-identify" disabled>1:N で照合</button>
-${full ? `<label style="margin-left:.5rem">ID <input id="vein-stats-id" value="10" size="3" inputmode="numeric"></label>
+<label style="margin-left:.5rem">ID <input id="vein-stats-id" value="10" size="3" inputmode="numeric"></label>
 <button id="vein-stats-verify" disabled>この ID と 1:1 で照合</button>
 <label style="margin-left:.5rem">照合の厳しさ <select id="vein-stats-security" disabled>
   <option value="">(読むだけ)</option><option value="0">0 (緩い)</option><option value="1">1 (工場の既定)</option><option value="2">2 (厳しい)</option>
 </select></label>
-` : ""}<button id="vein-stats-disconnect" disabled>切る</button></p>${full ? `
-<p>試し用の登録: <label>ID <input id="vein-stats-enroll-id" value="50" size="3" inputmode="numeric"></label>
-<label style="margin-left:.5rem">撮る本数 <select id="vein-stats-enroll-count" disabled>
-  <option value="4">4 (既定)</option><option value="5">5</option><option value="6">6</option>
-</select></label>
+<button id="vein-stats-disconnect" disabled>切る</button></p>
+<p>試し用の登録: ${VEIN_ENROLL_INPUTS}
 <button id="vein-stats-enroll" disabled>この ID に登録</button>
 <button id="vein-stats-clear" disabled>この ID を消す</button></p>
 <p class="muted">この端末だけで撮った記録を、空いている ID (例: 50) に登録して 1:1 で照合すると、ほかの端末と混ぜた記録が
 原因かを切り分けられます。この登録はサーバーに預けず、乗務員にも結び付きません。<b>試し終わったら「この ID を消す」</b>
 (運用中の ID — 乗務員が登録済みの ID — を消すと、その人はこの端末で照合できなくなります。次の同期で戻ります)。
-本数 5・6 は対応したファームが要ります (古いファームは ERR を返します)。</p>` : ""}
+本数 5・6 は対応したファームが要ります (古いファームは ERR を返します)。</p>`
+    : `<p><button id="vein-stats-connect">つなぐ</button></p>
+<p>テスト用の登録: ${VEIN_ENROLL_INPUTS}
+<button id="vein-stats-enroll" disabled>この ID に登録</button></p>
+<p><button id="vein-stats-identify" disabled>1:N で照合</button>
+<button id="vein-stats-clear" disabled>この ID を消す</button>
+<button id="vein-stats-disconnect" disabled>切る</button></p>`;
+  return `${controls}
 <p id="vein-stats-status" class="muted"></p>
 <table id="vein-stats" style="display:none">
 <thead><tr><th>時刻</th><th>照合</th><th>結果</th><th>ID</th><th>静脈の点数</th><th>閾値 0/1/2</th><th>1 段目の候補</th><th>候補の値</th><th>ms</th></tr></thead>
@@ -53,7 +67,7 @@ export const VEIN_STATS_SCRIPT = `// 指静脈の照合の数値 (Refs ippoan/al
 const veinStats = {
   port: null, writer: null, reader: null, lines: [], pendingLog: null,
   btn: (id) => document.getElementById("vein-stats-" + id),
-  // その id の要素が在るときだけ listener を付ける (/device/setup/vein は「つなぐ」と「1:N で照合」だけ)
+  // その id の要素が在るときだけ listener を付ける (/device/setup/vein は 1:1 照合と照合の厳しさが無い)
   on: (id, type, fn) => { const el = veinStats.btn(id); if (el) el.addEventListener(type, fn); },
 };
 function veinStatsStatus(text, err) {
@@ -238,8 +252,11 @@ async function veinStatsEnroll() {
     }, 300);
     try {
       const end = await veinStatsWait(new RegExp("^VEIN RECORD " + id + " END \\\\d+$"), 120000, from);
-      veinStatsStatus("ID " + id + " に登録しました (" + end.split(" ")[4] + " バイト)。この ID と 1:1 で照合できます");
-      veinStats.btn("id").value = String(id);
+      // 1:1 照合の欄 (#vein-stats-id) は /device/setup にだけ在る。/device/setup/vein は 1:N で確かめる
+      const verifyId = veinStats.btn("id");
+      veinStatsStatus("ID " + id + " に登録しました (" + end.split(" ")[4] + " バイト)。" +
+        (verifyId ? "この ID と 1:1 で照合できます" : "「1:N で照合」で指を置いて、通るか確かめてください"));
+      if (verifyId) verifyId.value = String(id);
     } finally {
       clearInterval(placeTimer);
     }
@@ -282,16 +299,60 @@ const alarmKeyRegisterBtn = document.getElementById("alarm-key-register");
 const alarmKeyResultEl = document.getElementById("alarm-key-result");
 const alarmKeyUsageEl = document.getElementById("alarm-key-usage");
 
+// --- USB の挿し直しを見届ける (/device/setup/vein の鍵の手順だけ。rewrite.watchReplug、Refs ippoan/auth-worker#776) ---
+// 焼いた直後の Vein Station は PING に答えないことがある。案内を出し、navigator.serial の disconnect → connect を
+// 待つ。connect の port が前の port と同じ USB の vendor / product なら、それを返す (挿し直した後の port は
+// ブラウザが許可済みのまま使えるので、機体を選ぶ画面は出さない)。2 分過ぎるか「やめる」(#replug-cancel) で throw。
+const REPLUG_WAIT_MS = 120000;
+const replugCancelBtn = document.getElementById("replug-cancel");
+let replugCancel = null;
+if (replugCancelBtn) replugCancelBtn.addEventListener("click", () => { if (replugCancel) replugCancel(); });
+function waitForReplug(oldPort, out) {
+  const info = (p) => (p && p.getInfo ? p.getInfo() : {});
+  const before = info(oldPort);
+  const same = (p) => {
+    const i = info(p);
+    return i.usbVendorId === before.usbVendorId && i.usbProductId === before.usbProductId;
+  };
+  out.innerHTML = '<span class="replug">機体が応答しません。USB を抜いて、挿し直してください。挿し直したら自動でやり直します。</span>';
+  if (replugCancelBtn) replugCancelBtn.hidden = false;
+  return new Promise((resolve, reject) => {
+    let unplugged = false;
+    const finish = (settle, value) => {
+      clearTimeout(timer);
+      navigator.serial.removeEventListener("disconnect", onDisconnect);
+      navigator.serial.removeEventListener("connect", onConnect);
+      replugCancel = null;
+      if (replugCancelBtn) replugCancelBtn.hidden = true;
+      settle(value);
+    };
+    const onDisconnect = (ev) => { if (same(ev.target)) unplugged = true; };
+    const onConnect = (ev) => {
+      if (!unplugged || !same(ev.target)) return;
+      out.innerHTML = '<span class="replug">挿し直しを確認しました。機体の起動を待ってやり直します…</span>';
+      finish(resolve, ev.target);
+    };
+    const timer = setTimeout(
+      () => finish(reject, new Error("挿し直しが確認できませんでした。もう一度ボタンを押してください")),
+      REPLUG_WAIT_MS,
+    );
+    replugCancel = () => finish(reject, new Error("挿し直しの待ちをやめました。もう一度ボタンを押してください"));
+    navigator.serial.addEventListener("disconnect", onDisconnect);
+    navigator.serial.addEventListener("connect", onConnect);
+  });
+}
+
 // USB (WebSerial) で繋いだデバイスに鍵を作らせ (無ければ新規、既にあれば
 // 既存の公開鍵をそのまま使う)、その公開鍵を選んだ用途でテナントに登録する。既存の
 // CoreS3/AtomS3 登録 (runCoreS3OrPrint) と同じ構造化行プロトコルの上に立つが、
 // AUTH SET のような credential 注入は行わない (公開鍵の登録のみ)。
 //
-// rewrite = { devDevice, port, paired, usage?, label? } は「接続中の機体を書き直す」からの呼び出し
+// rewrite = { devDevice, port, paired, usage?, label?, watchReplug? } は「接続中の機体を書き直す」からの呼び出し
 // (それ以外は undefined): 鍵を作り直し (AUTH KEYGEN FORCE)、作り直す前の公開鍵を replaces_pubkey に
 // 添えて差し替える。ラベルと用途は聞かない — usage / label があればその値に替え、無ければ古い
 // record からサーバが写す。usage がある (Vein Station・Vein Base) ときは、旧鍵が無い・登録簿に無い機体も
-// 新規登録に回す。port は選択済みのもの、paired は端末の鍵を書き直した後か。結果は #result に出し、
+// 新規登録に回す。port は選択済みのもの、paired は端末の鍵を書き直した後か。watchReplug (/device/setup/vein だけ) なら
+// PING に答えない機体で USB の挿し直しを見届けて 1 回やり直す (waitForReplug)。無ければ「デバイスが応答しません」で止める。結果は #result に出し、
 // 済んだら true (端末の鍵を書き直した機体が署名鍵を持たなければ、何もせず true)、失敗は false を返す。
 async function registerAlarmKey(rewrite) {
   const out = rewrite ? resultEl : alarmKeyResultEl;
@@ -303,29 +364,61 @@ async function registerAlarmKey(rewrite) {
     if (!rewrite && !ALARM_KEY_USAGE_DISPLAY[usage]) throw new Error("用途を選んでから登録してください");
     if (!("serial" in navigator)) throw new Error("このブラウザは WebSerial 非対応です (Chrome/Edge を使用)");
     port = rewrite ? rewrite.port : await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
-    try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
+    // 機体を開いて起動を待つ (PING/PONG)。答えない機体は、watchReplug なら USB の挿し直しを見届けて 1 回だけやり直す。
+    let writer, reader, lines;
+    let replugged = false;
+    for (;;) {
+      await port.open({ baudRate: 115200 });
+      try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
 
-    const writer = port.writable.getWriter();
-    const reader = port.readable.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    const lines = [];
-    (async () => {
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let i;
-          while ((i = buf.search(/[\\r\\n]/)) >= 0) {
-            const line = buf.slice(0, i).trim();
-            buf = buf.slice(i + 1);
-            if (line && KNOWN.test(line)) lines.push(line);
+      writer = port.writable.getWriter();
+      const r = port.readable.getReader();
+      reader = r;
+      const got = [];
+      lines = got;
+      const decoder = new TextDecoder();
+      let buf = "";
+      (async () => {
+        try {
+          for (;;) {
+            const { value, done } = await r.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let i;
+            while ((i = buf.search(/[\\r\\n]/)) >= 0) {
+              const line = buf.slice(0, i).trim();
+              buf = buf.slice(i + 1);
+              if (line && KNOWN.test(line)) got.push(line);
+            }
           }
+        } catch { /* port closed */ }
+      })();
+
+      // 起動待ち (PING/PONG)。既存 run() と同じ根本対策。挿し直した後は機体の起動もこの 20 秒で待つ。
+      const readyDeadline = Date.now() + 20000;
+      let ready = false;
+      while (Date.now() < readyDeadline) {
+        const before = lines.length;
+        await writer.write(new TextEncoder().encode("PING\\n"));
+        const until = Date.now() + 700;
+        while (Date.now() < until) {
+          if (lines.slice(before).some((l) => /^PONG/.test(l))) { ready = true; break; }
+          await new Promise((r) => setTimeout(r, 50));
         }
-      } catch { /* port closed */ }
-    })();
+        if (ready) break;
+      }
+      if (ready) break;
+      if (!(rewrite && rewrite.watchReplug)) throw new Error("デバイスが応答しません (USB 接続とファームウェアを確認してください)");
+      if (replugged) throw new Error("機体が答えません。インストーラーで焼き直してください");
+      // 焼いた直後の機体は電源を入れ直すまで動かないことがある: 閉じて、挿し直しを見届けてからやり直す
+      writer.releaseLock();
+      await reader.cancel().catch(() => {});
+      await port.close().catch(() => {});
+      const unplugged = port;
+      port = null;
+      port = await waitForReplug(unplugged, out);
+      replugged = true;
+    }
     const send = async (cmd) => { await writer.write(new TextEncoder().encode(cmd + "\\n")); };
     const waitLine = async (re, timeoutMs) => {
       const deadline = Date.now() + timeoutMs;
@@ -340,21 +433,6 @@ async function registerAlarmKey(rewrite) {
         await new Promise((r) => setTimeout(r, 100));
       }
     };
-
-    // 起動待ち (PING/PONG)。既存 run() と同じ根本対策。
-    const readyDeadline = Date.now() + 20000;
-    let ready = false;
-    while (Date.now() < readyDeadline) {
-      const before = lines.length;
-      await writer.write(new TextEncoder().encode("PING\\n"));
-      const until = Date.now() + 700;
-      while (Date.now() < until) {
-        if (lines.slice(before).some((l) => /^PONG/.test(l))) { ready = true; break; }
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      if (ready) break;
-    }
-    if (!ready) throw new Error("デバイスが応答しません (USB 接続とファームウェアを確認してください)");
     lines.length = 0;
 
     // 書き直し: 作り直す前の公開鍵を控える。鍵を持たない機体 (ERR 応答) は null。
@@ -456,8 +534,9 @@ const KEY_ONLY_REWRITES = {
   "vein-base-manager": { usage: "tenko-manager", label: "vein-base", done: "Vein Base を運行管理者席として" },
 };
 // labelOf は /device/setup/vein だけが渡す: 署名鍵だけの機体に付けるラベルを画面から読む (範囲外は機体を選ぶ前に throw)。
-// 渡さない (/device/setup) ときは KEY_ONLY_REWRITES のラベルのまま。
-async function rewriteConnectedDevice(devDevice, buttons, labelOf) {
+// 渡さない (/device/setup) ときは KEY_ONLY_REWRITES のラベルのまま。opts.watchReplug も /device/setup/vein だけが渡す
+// (答えない機体の USB の挿し直しを見届けてやり直す。registerAlarmKey の rewrite.watchReplug)。
+async function rewriteConnectedDevice(devDevice, buttons, labelOf, opts) {
   for (const b of buttons) b.disabled = true;
   resultEl.textContent = "";
   try {
@@ -473,6 +552,7 @@ async function rewriteConnectedDevice(devDevice, buttons, labelOf) {
     // 署名鍵だけの機体は、その機種の用途とラベルで付け直す (旧鍵が無い・登録簿に無ければ新規登録)。
     if (keyOnly) Object.assign(rewrite, { usage: keyOnly.usage, label: keyOnly.label });
     if (keyOnly && label !== undefined) rewrite.label = label;
+    if (opts && opts.watchReplug) rewrite.watchReplug = true;
     if (rewrite.paired) {
       kindSel.value = kind;
       syncPrinterRow();

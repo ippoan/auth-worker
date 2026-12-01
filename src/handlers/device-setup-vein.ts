@@ -6,7 +6,7 @@
  *   2. 運行者端末の鍵 — /device/setup の「接続中の機体を書き直す」の Vein Station と同じ処理
  *      (KEY_ONLY_REWRITES["vein-station"] = 用途 kiosk・ラベル vein-station)。鍵は session の
  *      テナントに登録されるので、テナントとログイン中のメールアドレスをこの手順の上に出す
- *   3. 確かめる — 指静脈の照合の数値の「つなぐ」と「1:N で照合」
+ *   3. 確かめる — 指静脈の照合の数値の「つなぐ」→ 試し用の登録 → 「1:N で照合」→「この ID を消す」→「切る」
  *   4. 完了 — キオスクの点呼の画面を再読み込みする案内
  *
  * 2 と 3 の script は /device/setup と共有 (device-setup-scripts.ts)。鍵の手順は開発用 / 本番を
@@ -38,7 +38,8 @@ function veinSetupPage(issuer: string, session: OperatorSession): string {
   const canWriteKey = isDeveloperGoogleSession(session);
   const installerUrl = `${PAGES_BASE}/vein.html`;
   const keyStep = canWriteKey
-    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体の中で
+    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体が答えないときは
+USB の挿し直しを案内し、挿し直されたら自動でやり直します。機体の中で
 署名鍵を作り直し、用途「運行者端末」・下のラベルで上のテナントに登録します。この機体の前の鍵があれば、
 それだけが失効します (ほかの機体の鍵はそのまま)。拠点へ送る機体は「本番」を押してください。</p>
 <input type="hidden" id="rewrite-kind" value="vein-station">
@@ -48,15 +49,18 @@ function veinSetupPage(issuer: string, session: OperatorSession): string {
 <p><button id="rewrite-prod" type="button" style="background:#1a56db">本番の運行者端末として鍵を付ける</button>
 <button id="rewrite-dev" type="button" style="background:#b45309">開発用として鍵を付ける</button></p>
 <p id="result"></p>
+<p><button id="replug-cancel" type="button" hidden style="background:#6b7280">やめる</button></p>
 <p><a href="#step3">鍵を付けたら次へ ↓</a></p>`
     : `<p class="ng">鍵を付けられるのは、開発者のアカウントで Google からログインしたときだけです。</p>
 <p class="muted">この手順から先は進めません。開発者に頼むか、開発者のアカウントで Google からログインし直してください。</p>`;
   const laterSteps = canWriteKey
     ? `<section id="step3">
 <h2>3. 照合で確かめる</h2>
-<p class="muted">USB でつないだまま「つなぐ」を押して機体を選び、「1:N で照合」で登録済みの乗務員の指を置いてください。
-結果が「静脈」か「指紋互換」なら通っています。<b>点呼の画面のタブが Vein をつかんでいる間はつなげません</b> —
-そのタブを閉じてから押してください。終わったら「切る」を押します。</p>
+<p class="muted">テスト用に自分の指を登録して、1:N で照合して通るか確かめます。USB でつないだまま「つなぐ」を押して機体を選び、
+空いている ID (例: 50) に「この ID に登録」で指を登録します (置き直しの合図ごとに置き直す)。続けて「1:N で照合」で
+同じ指を置き、結果が「静脈」か「指紋互換」なら通っています。終わったら「この ID を消す」→「切る」の順に押します。
+<b>点呼の画面のタブが Vein をつかんでいる間はつなげません</b> — そのタブを閉じてから押してください。</p>
+<p><b>試しに登録した指は、拠点へ送る前に「この ID を消す」で消してください。</b></p>
 ${veinStatsHtml(false)}
 </section>
 <section id="step4">
@@ -80,6 +84,7 @@ pre{background:#f6f8fa;border:1px solid #e2e5e9;border-radius:.4rem;padding:.8re
     height:8rem;overflow-y:auto;white-space:pre-wrap}
 .muted{color:#666;font-size:.85rem}
 .ok{color:#1a7f37;font-weight:600}.ng{color:#b91c1c;font-weight:600}
+.replug{display:block;background:#fef3c7;border:2px solid #d97706;border-radius:.4rem;padding:.6rem .8rem;color:#92400e;font-weight:700}
 .tenant{background:#fef3c7;border:1px solid #f59e0b;border-radius:.4rem;padding:.6rem .8rem}
 table{border-collapse:collapse;width:100%;font-size:.85rem}
 th,td{border:1px solid #e2e5e9;padding:.35rem .6rem;text-align:left}
@@ -94,6 +99,7 @@ Chrome / Edge のみ (WebSerial)。機体は USB でこの PC につないでお
 <h2>1. ファームを焼く</h2>
 <p><a class="button" href="${escapeHtml(installerUrl)}" target="_blank" rel="noopener">インストーラーを開く (新しいタブ)</a></p>
 <p class="muted">開いたタブで Vein Station のファームを選んで書き込みます。書き込みが済んだらそのタブを閉じ、このページへ戻ってください。</p>
+<p><b>書き込みが済んだら、USB を抜いて挿し直してから手順 2 へ</b> (焼いた直後の機体は、電源を入れ直すまで動かないことがあります)。</p>
 <p><a href="#step2">焼けたら次へ ↓</a></p>
 </section>
 <section id="step2">
@@ -146,8 +152,10 @@ function syncKeyLabel() {
   rewriteDevBtn.disabled = rewriteProdBtn.disabled = note !== "";
 }
 keyLabelInput.addEventListener("input", syncKeyLabel);
+// 機体が PING に答えないときは USB の挿し直しを見届けて 1 回やり直す (待つ間は #replug-cancel で打ち切れる)
+const WATCH_REPLUG = { watchReplug: true };
 syncKeyLabel();
-rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
-rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
+rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG).then(syncKeyLabel));
+rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG).then(syncKeyLabel));
 </script>`;
 }
