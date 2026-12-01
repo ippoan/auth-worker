@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { handleDeviceSetupVeinPage } from "../../src/handlers/device-setup-vein";
 import { handleDeviceSetupPage } from "../../src/handlers/device-setup";
 import { KEY_REWRITE_SCRIPT, VEIN_STATS_SCRIPT } from "../../src/handlers/device-setup-scripts";
@@ -124,7 +124,7 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
     expect(html).toContain('"vein-station": { usage: "kiosk", label: "vein-station"');
     expect(html).toContain('<input type="hidden" id="rewrite-kind" value="vein-station">');
     expect(html).toContain("const PAIRABLE_KINDS = [];");
-    expect(html).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel)");
+    expect(html).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG)");
     // /device/setup からこのページへのリンク
     expect(setup).toContain(`href="${ISSUER}/device/setup/vein"`);
   });
@@ -136,6 +136,7 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
         "key-label:input",
         "rewrite-dev:click",
         "rewrite-prod:click",
+        "replug-cancel:click",
         "vein-stats-connect:click",
         "vein-stats-disconnect:click",
         "vein-stats-identify:click",
@@ -222,6 +223,156 @@ describe("handleDeviceSetupVeinPage — 鍵のラベルを画面で指定する"
   });
 });
 
+describe("handleDeviceSetupVeinPage — 機体が答えないときは USB の挿し直しを見届けてやり直す", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("手順 1 で、焼いた後に USB を挿し直してから手順 2 へ進むよう案内する。やめるボタンは初めは隠す", async () => {
+    const html = await page(DEV_GOOGLE);
+    const note = html.indexOf("書き込みが済んだら、USB を抜いて挿し直してから手順 2 へ");
+    expect(note).toBeGreaterThan(html.indexOf("1. ファームを焼く"));
+    expect(note).toBeLessThan(html.indexOf("2. 運行者端末の鍵を付ける"));
+    expect(html).toContain('<button id="replug-cancel" type="button" hidden');
+    expect(html).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG)");
+    expect(html).toContain("const WATCH_REPLUG = { watchReplug: true };");
+  });
+
+  /** 答えない機体で「本番」を押し、20 秒の起動待ちを過ぎて挿し直しの待ちに入ったところまで進める。 */
+  async function untilReplugWait(next: unknown[] = []) {
+    vi.useFakeTimers();
+    const first = fakePort("old-key", { silent: true });
+    const serial = fakeSerial([first.port, ...next]);
+    const sent: Array<Record<string, unknown>> = [];
+    const { listeners, els } = loadScript(await page(DEV_GOOGLE), {
+      serial,
+      fetch: async (_url: string, init: { body: string }) => {
+        sent.push(JSON.parse(init.body) as Record<string, unknown>);
+        return { ok: true, status: 200, json: async () => ({}) };
+      },
+    });
+    const click = listeners.get("rewrite-prod:click")!() as Promise<void>;
+    await vi.advanceTimersByTimeAsync(21000);
+    return { first, serial, sent, els, listeners, click };
+  }
+
+  it("PONG が来ない → port を閉じて挿し直しを案内し、ボタンは押せないまま。やめるボタンを出す", async () => {
+    const { first, serial, sent, els } = await untilReplugWait();
+    expect(first.commands.filter((c) => c === "PING").length).toBeGreaterThan(1);
+    expect(first.closed()).toBe(1);
+    expect(els.get("result")!.innerHTML).toBe(
+      '<span class="replug">機体が応答しません。USB を抜いて、挿し直してください。挿し直したら自動でやり直します。</span>',
+    );
+    expect(els.get("rewrite-prod")!.disabled).toBe(true);
+    expect(els.get("rewrite-dev")!.disabled).toBe(true);
+    expect((els.get("replug-cancel") as unknown as { hidden: boolean }).hidden).toBe(false);
+    expect(serial.listening()).toBe(2);
+    expect(sent).toEqual([]);
+  });
+
+  it("disconnect → 同じ vendor/product の connect で、機体を選ばずその port でやり直して登録する", async () => {
+    const again = fakePort("old-key");
+    const { first, serial, sent, els, click } = await untilReplugWait();
+    serial.fire("disconnect", first.port);
+    serial.fire("connect", again.port);
+    expect(els.get("result")!.innerHTML).toContain("挿し直しを確認しました");
+    expect(serial.listening()).toBe(0);
+    expect((els.get("replug-cancel") as unknown as { hidden: boolean }).hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    await click;
+    expect(serial.asked()).toBe(1);
+    expect(again.opened()).toBe(1);
+    expect(again.commands.slice(0, 1)).toEqual(["PING"]);
+    expect(again.commands).toContain("AUTH KEYGEN FORCE");
+    expect(sent).toEqual([
+      { pubkey: "new-key-1", replaces_pubkey: "old-key", dev_device: false, usage: "kiosk", label: "vein-station" },
+    ]);
+    expect(els.get("result")!.innerHTML).toContain("Vein Station を運行者端末として本番で登録しました");
+    expect(els.get("rewrite-prod")!.disabled).toBe(false);
+  });
+
+  it("別の vendor/product の connect と、disconnect より前の connect は無視して待ち続ける", async () => {
+    const other = fakePort("other-key", { info: { usbVendorId: 0x1a86, usbProductId: 0x7523 } });
+    const again = fakePort("old-key");
+    const { first, serial, sent, els, click } = await untilReplugWait();
+    serial.fire("connect", again.port); // まだ抜かれていない
+    serial.fire("disconnect", other.port); // 別の機体が抜けた
+    serial.fire("connect", again.port);
+    expect(serial.listening()).toBe(2);
+    serial.fire("disconnect", first.port);
+    serial.fire("connect", other.port); // 別の機体が挿さった
+    expect(serial.listening()).toBe(2);
+    expect(els.get("result")!.innerHTML).toContain("USB を抜いて、挿し直してください");
+    serial.fire("connect", again.port);
+    await vi.advanceTimersByTimeAsync(5000);
+    await click;
+    expect(other.opened()).toBe(0);
+    expect(sent.length).toBe(1);
+  });
+
+  it("2 分で挿し直しが確認できなければ打ち切り、もう一度押すよう案内する", async () => {
+    const { serial, sent, els, click } = await untilReplugWait();
+    await vi.advanceTimersByTimeAsync(119000);
+    expect(serial.listening()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    await click;
+    expect(serial.listening()).toBe(0);
+    expect(els.get("result")!.innerHTML).toBe(
+      '<span class="ng">失敗: 挿し直しが確認できませんでした。もう一度ボタンを押してください</span>',
+    );
+    expect((els.get("replug-cancel") as unknown as { hidden: boolean }).hidden).toBe(true);
+    expect(els.get("rewrite-prod")!.disabled).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("「やめる」で待ちを打ち切る (待っていないときに押しても何もしない)", async () => {
+    const { serial, sent, els, listeners, click } = await untilReplugWait();
+    const cancel = listeners.get("replug-cancel:click")!;
+    cancel();
+    await click;
+    expect(serial.listening()).toBe(0);
+    expect(els.get("result")!.innerHTML).toBe(
+      '<span class="ng">失敗: 挿し直しの待ちをやめました。もう一度ボタンを押してください</span>',
+    );
+    expect(els.get("rewrite-prod")!.disabled).toBe(false);
+    cancel();
+    expect(sent).toEqual([]);
+  });
+
+  it("やり直しても PONG が来なければ、焼き直しを案内して止める (やり直しは 1 回だけ)", async () => {
+    const again = fakePort("old-key", { silent: true });
+    const { first, serial, sent, els, click } = await untilReplugWait();
+    serial.fire("disconnect", first.port);
+    serial.fire("connect", again.port);
+    await vi.advanceTimersByTimeAsync(21000);
+    await click;
+    expect(again.closed()).toBe(1);
+    expect(serial.listening()).toBe(0);
+    expect(els.get("result")!.innerHTML).toBe(
+      '<span class="ng">失敗: 機体が答えません。インストーラーで焼き直してください</span>',
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("/device/setup の呼び方 (watchReplug を渡さない) は従来どおり「デバイスが応答しません」で止め、挿し直しを待たない", async () => {
+    vi.useFakeTimers();
+    const first = fakePort("old-key", { silent: true });
+    const serial = fakeSerial([first.port]);
+    const { els, rewriteConnectedDevice } = loadScript(await page(DEV_GOOGLE), { serial });
+    const buttons = [els.get("rewrite-dev")!, els.get("rewrite-prod")!];
+    const done = rewriteConnectedDevice(false, buttons);
+    await vi.advanceTimersByTimeAsync(21000);
+    await done;
+    expect(serial.listening()).toBe(0);
+    expect(first.closed()).toBe(1);
+    expect(els.get("result")!.innerHTML).toBe(
+      '<span class="ng">失敗: デバイスが応答しません (USB 接続とファームウェアを確認してください)</span>',
+    );
+    expect(buttons.every((b) => !b.disabled)).toBe(true);
+  });
+});
+
+
 type Handler = () => unknown;
 interface FakeEl {
   id: string;
@@ -238,7 +389,11 @@ interface FakeEl {
 /** ページの script を偽の DOM で読み込む。要素は id ごとに 1 つ、listener は "id:type" で返す。 */
 function loadScript(
   html: string,
-  opts: { requestPort?: () => Promise<unknown>; fetch?: (url: string, init: { body: string }) => Promise<unknown> } = {},
+  opts: {
+    requestPort?: () => Promise<unknown>;
+    fetch?: (url: string, init: { body: string }) => Promise<unknown>;
+    serial?: FakeSerial;
+  } = {},
 ) {
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
   const listeners = new Map<string, Handler>();
@@ -262,17 +417,50 @@ function loadScript(
   };
   const [src] = scriptsOf(html);
   expect(src).toBeTruthy();
-  new Function("document", "navigator", "fetch", "confirm", src!)(
+  // 末尾で共有の書き直しの処理を返させる (/device/setup と同じ呼び方 = opts 無しを試すため)
+  const exported = new Function("document", "navigator", "fetch", "confirm", `${src!}\nreturn { rewriteConnectedDevice };`)(
     { getElementById },
-    { serial: { requestPort: opts.requestPort ?? (async () => null) } },
+    { serial: opts.serial ?? { requestPort: opts.requestPort ?? (async () => null) } },
     opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })),
     () => true,
-  );
-  return { listeners, els };
+  ) as { rewriteConnectedDevice: (dev: boolean, buttons: FakeEl[], labelOf?: () => string, opts?: unknown) => Promise<void> };
+  return { listeners, els, rewriteConnectedDevice: exported.rewriteConnectedDevice };
 }
 
-/** AUTH PUBKEY / AUTH KEYGEN [FORCE] / PING に答える偽の機体 (WebSerial の port)。 */
-function fakePort(initialPubkey: string | null) {
+type SerialHandler = (ev: { target: unknown }) => void;
+type FakeSerial = ReturnType<typeof fakeSerial>;
+/** navigator.serial の偽物。requestPort は ports を順に返し、connect / disconnect の listener を手で鳴らせる。 */
+function fakeSerial(ports: unknown[]) {
+  const handlers = new Map<string, Set<SerialHandler>>();
+  let asked = 0;
+  return {
+    requestPort: async () => {
+      asked++;
+      return ports.shift();
+    },
+    addEventListener: (type: string, fn: SerialHandler) => {
+      if (!handlers.has(type)) handlers.set(type, new Set());
+      handlers.get(type)!.add(fn);
+    },
+    removeEventListener: (type: string, fn: SerialHandler) => {
+      handlers.get(type)?.delete(fn);
+    },
+    fire: (type: "connect" | "disconnect", target: unknown) => {
+      for (const fn of [...(handlers.get(type) ?? [])]) fn({ target });
+    },
+    listening: () => (handlers.get("connect")?.size ?? 0) + (handlers.get("disconnect")?.size ?? 0),
+    asked: () => asked,
+  };
+}
+
+/**
+ * AUTH PUBKEY / AUTH KEYGEN [FORCE] / PING に答える偽の機体 (WebSerial の port)。silent は PING に答えない
+ * (焼いた直後で動いていない機体)。info は getInfo() の USB の vendor / product。
+ */
+function fakePort(
+  initialPubkey: string | null,
+  opts: { silent?: boolean; info?: { usbVendorId?: number; usbProductId?: number } } = {},
+) {
   let pubkey = initialPubkey;
   let generated = 0;
   const commands: string[] = [];
@@ -286,16 +474,25 @@ function fakePort(initialPubkey: string | null) {
       w({ value: chunk, done: false });
     } else queue.push(chunk);
   };
+  let opened = 0;
+  let closed = 0;
   const port = {
-    open: async () => {},
-    close: async () => {},
+    getInfo: () => opts.info ?? VEIN_USB,
+    open: async () => {
+      opened++;
+    },
+    close: async () => {
+      closed++;
+    },
     setSignals: async () => {},
     writable: {
       getWriter: () => ({
         write: async (data: Uint8Array) => {
           const cmd = new TextDecoder().decode(data).trim();
           commands.push(cmd);
-          if (cmd === "PING") emit("PONG");
+          if (cmd === "PING") {
+            if (!opts.silent) emit("PONG");
+          }
           else if (cmd === "AUTH PUBKEY") emit(pubkey ? `AUTH PUBKEY ${pubkey}` : "ERR AUTH: no key");
           else if (cmd === "AUTH KEYGEN" && pubkey) emit("ERR AUTH: key exists");
           else if (cmd === "AUTH KEYGEN" || cmd === "AUTH KEYGEN FORCE") {
@@ -320,5 +517,7 @@ function fakePort(initialPubkey: string | null) {
       }),
     },
   };
-  return { port, commands };
+  return { port, commands, opened: () => opened, closed: () => closed };
 }
+
+const VEIN_USB = { usbVendorId: 0x303a, usbProductId: 0x1001 };
