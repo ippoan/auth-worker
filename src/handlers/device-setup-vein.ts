@@ -38,12 +38,15 @@ function veinSetupPage(issuer: string, session: OperatorSession): string {
   const canWriteKey = isDeveloperGoogleSession(session);
   const installerUrl = `${PAGES_BASE}/vein.html`;
   const keyStep = canWriteKey
-    ? `<p><button id="rewrite-prod" type="button" style="background:#1a56db">本番の運行者端末として鍵を付ける</button>
-<button id="rewrite-dev" type="button" style="background:#b45309">開発用として鍵を付ける</button></p>
-<p class="muted">押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体の中で
-署名鍵を作り直し、用途「運行者端末」・ラベル vein-station で上のテナントに登録します。この機体の前の鍵があれば、
+    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体の中で
+署名鍵を作り直し、用途「運行者端末」・下のラベルで上のテナントに登録します。この機体の前の鍵があれば、
 それだけが失効します (ほかの機体の鍵はそのまま)。拠点へ送る機体は「本番」を押してください。</p>
 <input type="hidden" id="rewrite-kind" value="vein-station">
+<p><label for="key-label">鍵のラベル (1〜64 文字。拠点を入れると一覧で見分けられます)</label><br>
+<input id="key-label" maxlength="64" placeholder="vein-station-北九州" style="font-size:1rem;padding:.4rem .6rem;border:1px solid #ccc;border-radius:.4rem;width:16rem"></p>
+<p id="key-label-note" class="ng"></p>
+<p><button id="rewrite-prod" type="button" style="background:#1a56db">本番の運行者端末として鍵を付ける</button>
+<button id="rewrite-dev" type="button" style="background:#b45309">開発用として鍵を付ける</button></p>
 <p id="result"></p>
 <p><a href="#step3">鍵を付けたら次へ ↓</a></p>`
     : `<p class="ng">鍵を付けられるのは、開発者のアカウントで Google からログインしたときだけです。</p>
@@ -126,7 +129,25 @@ ${VEIN_STATS_SCRIPT}
 ${KEY_REWRITE_SCRIPT}
 const rewriteDevBtn = document.getElementById("rewrite-dev");
 const rewriteProdBtn = document.getElementById("rewrite-prod");
-rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn]));
-rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn]));
+// 鍵のラベル: 初期値は KEY_ONLY_REWRITES のもの。サーバ (alarm-key.ts の isValidLabel) と同じ 1〜64 文字
+// (前後の空白は落とす) で、範囲外のあいだはボタンを押せない
+const keyLabelInput = document.getElementById("key-label");
+const keyLabelNote = document.getElementById("key-label-note");
+keyLabelInput.value = KEY_ONLY_REWRITES["vein-station"].label;
+function keyLabel() {
+  const label = keyLabelInput.value.trim();
+  if (label.length < 1 || label.length > 64) throw new Error("鍵のラベルは 1〜64 文字で入れてください");
+  return label;
+}
+function syncKeyLabel() {
+  let note = "";
+  try { keyLabel(); } catch (e) { note = e.message; }
+  keyLabelNote.textContent = note;
+  rewriteDevBtn.disabled = rewriteProdBtn.disabled = note !== "";
+}
+keyLabelInput.addEventListener("input", syncKeyLabel);
+syncKeyLabel();
+rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
+rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
 </script>`;
 }

@@ -2506,6 +2506,7 @@ async function loadAlarmKeys() {
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     body.textContent = "";
+    alarmKeyRenaming = null;
     clearPairSlots("k:");
     LAST_ALARM_KEYS = data.keys || [];
     if (!data.keys || data.keys.length === 0) {
@@ -2524,6 +2525,16 @@ async function loadAlarmKeys() {
       labelTd.textContent = k.label;
       if (k.dev_device) labelTd.appendChild(devDeviceMark());
       labelTd.appendChild(pairWarnSlot("k:" + k.fingerprint));
+      // 名前を変える (失効ボタンと同じく失効していない行だけ。権限の根拠はサーバ側)
+      if (!k.revoked_at) {
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "small";
+        renameBtn.style.marginLeft = ".4rem";
+        renameBtn.textContent = "名前を変える";
+        renameBtn.addEventListener("click", () => startAlarmKeyRename(k, labelTd));
+        labelTd.appendChild(renameBtn);
+      }
       tr.appendChild(labelTd);
 
       const usageTd = document.createElement("td");
@@ -2557,6 +2568,85 @@ async function loadAlarmKeys() {
   } catch (e) {
     statusEl.textContent = "読み込みエラー: " + (e && e.message ? e.message : e);
   }
+}
+
+// --- 鍵の名前 (label) を変える (POST /device/setup/alarm-key/rename。操作と文言は alc-app の FirmwareManager と同じ) ---
+// 名前を変えている行 (一度に 1 行だけ): { saving, cancel } か null
+let alarmKeyRenaming = null;
+function alarmKeyRenameErrorText(status, error) {
+  if (status === 409 && error === "duplicate_label") return "同じ名前の端末があります";
+  if (status === 409 && error === "revoked") return "失効した端末は変えられません";
+  if (status === 403 && error === "dev_token_write_forbidden") return "確認用のログインでは名前を変えられません";
+  return "名前を変えられませんでした";
+}
+function startAlarmKeyRename(k, td) {
+  if (alarmKeyRenaming) {
+    if (alarmKeyRenaming.saving) return;
+    alarmKeyRenaming.cancel();
+  }
+  const shown = [...td.childNodes];
+  const form = document.createElement("form");
+  const input = document.createElement("input");
+  input.maxLength = 64;
+  input.value = k.label;
+  input.style.width = "10rem";
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "submit";
+  saveBtn.className = "small";
+  saveBtn.style.marginLeft = ".3rem";
+  saveBtn.textContent = "保存";
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "small";
+  cancelBtn.style.marginLeft = ".3rem";
+  cancelBtn.textContent = "やめる";
+  form.append(input, saveBtn, cancelBtn);
+  const errEl = document.createElement("div");
+  errEl.className = "ng";
+  errEl.style.fontSize = ".8rem";
+  td.replaceChildren(form, errEl);
+  const state = {
+    saving: false,
+    cancel: () => {
+      td.replaceChildren(...shown);
+      alarmKeyRenaming = null;
+    },
+  };
+  alarmKeyRenaming = state;
+  const syncSave = () => { saveBtn.disabled = state.saving || !input.value.trim(); };
+  input.addEventListener("input", syncSave);
+  cancelBtn.addEventListener("click", () => { if (!state.saving) state.cancel(); });
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const label = input.value.trim();
+    if (state.saving || !label) return;
+    state.saving = true;
+    syncSave();
+    cancelBtn.disabled = true;
+    errEl.textContent = "";
+    try {
+      const res = await fetch(ISSUER + "/device/setup/alarm-key/rename", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ fingerprint: k.fingerprint, label }),
+      });
+      if (!res.ok) {
+        const error = (await res.json().catch(() => ({}))).error;
+        errEl.textContent = alarmKeyRenameErrorText(res.status, error);
+        return;
+      }
+      alarmKeyRenaming = null;
+      loadAlarmKeys();
+    } catch {
+      errEl.textContent = alarmKeyRenameErrorText();
+    } finally {
+      state.saving = false;
+      syncSave();
+      cancelBtn.disabled = false;
+    }
+  });
+  input.focus();
 }
 
 async function revokeAlarmKey(fingerprint, label) {

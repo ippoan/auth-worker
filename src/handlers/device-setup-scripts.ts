@@ -455,11 +455,14 @@ const KEY_ONLY_REWRITES = {
   "vein-station": { usage: "kiosk", label: "vein-station", done: "Vein Station を運行者端末として" },
   "vein-base-manager": { usage: "tenko-manager", label: "vein-base", done: "Vein Base を運行管理者席として" },
 };
-async function rewriteConnectedDevice(devDevice, buttons) {
+// labelOf は /device/setup/vein だけが渡す: 署名鍵だけの機体に付けるラベルを画面から読む (範囲外は機体を選ぶ前に throw)。
+// 渡さない (/device/setup) ときは KEY_ONLY_REWRITES のラベルのまま。
+async function rewriteConnectedDevice(devDevice, buttons, labelOf) {
   for (const b of buttons) b.disabled = true;
   resultEl.textContent = "";
   try {
     if (!("serial" in navigator)) throw new Error("このブラウザは WebSerial 非対応です (Chrome/Edge を使用)");
+    const label = labelOf ? labelOf() : undefined;
     // 機体の選択 (ブラウザの許可ダイアログ) は、押した操作が有効なうちに先に済ませる。書き込みは確認の後。
     const port = await navigator.serial.requestPort();
     const kind = document.getElementById("rewrite-kind").value;
@@ -469,6 +472,7 @@ async function rewriteConnectedDevice(devDevice, buttons) {
     const rewrite = { devDevice, port, paired: PAIRABLE_KINDS.includes(kind) };
     // 署名鍵だけの機体は、その機種の用途とラベルで付け直す (旧鍵が無い・登録簿に無ければ新規登録)。
     if (keyOnly) Object.assign(rewrite, { usage: keyOnly.usage, label: keyOnly.label });
+    if (keyOnly && label !== undefined) rewrite.label = label;
     if (rewrite.paired) {
       kindSel.value = kind;
       syncPrinterRow();

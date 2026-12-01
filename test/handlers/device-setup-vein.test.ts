@@ -124,31 +124,16 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
     expect(html).toContain('"vein-station": { usage: "kiosk", label: "vein-station"');
     expect(html).toContain('<input type="hidden" id="rewrite-kind" value="vein-station">');
     expect(html).toContain("const PAIRABLE_KINDS = [];");
-    expect(html).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn])");
+    expect(html).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel)");
     // /device/setup からこのページへのリンク
     expect(setup).toContain(`href="${ISSUER}/device/setup/vein"`);
   });
 
   it("script は読み込み時に無い要素 (1:1 照合・試し用の登録・鍵の一覧) に触れずに動く", async () => {
-    const html = await page(DEV_GOOGLE);
-    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
-    const listeners: string[] = [];
-    const el = (id: string) => ({
-      id,
-      disabled: false,
-      textContent: "",
-      innerHTML: "",
-      style: {},
-      scrollTop: 0,
-      scrollHeight: 0,
-      addEventListener: (type: string) => listeners.push(`${id}:${type}`),
-    });
-    const document = { getElementById: (id: string) => (ids.has(id) ? el(id) : null) };
-    const [src] = scriptsOf(html);
-    expect(src).toBeTruthy();
-    new Function("document", src!)(document);
-    expect(listeners.sort()).toEqual(
+    const { listeners, els } = loadScript(await page(DEV_GOOGLE));
+    expect([...listeners.keys()].sort()).toEqual(
       [
+        "key-label:input",
         "rewrite-dev:click",
         "rewrite-prod:click",
         "vein-stats-connect:click",
@@ -156,5 +141,184 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
         "vein-stats-identify:click",
       ].sort(),
     );
+    // 鍵のラベルの初期値は KEY_ONLY_REWRITES の vein-station
+    expect(els.get("key-label")!.value).toBe("vein-station");
+    expect(els.get("rewrite-prod")!.disabled).toBe(false);
   });
 });
+
+describe("handleDeviceSetupVeinPage — 鍵のラベルを画面で指定する", () => {
+  it("ラベルの入力欄 (初期値は script で vein-station、placeholder は拠点入りの例、64 文字まで)", async () => {
+    const html = await page(DEV_GOOGLE);
+    expect(html).toContain('<input id="key-label" maxlength="64" placeholder="vein-station-北九州"');
+    // 入力欄は鍵のボタンより上
+    expect(html.indexOf('id="key-label"')).toBeLessThan(html.indexOf('id="rewrite-prod"'));
+  });
+
+  it("入力したラベル (前後の空白は落とす) が登録の body に入る。用途は kiosk のまま", async () => {
+    const { port, commands } = fakePort("old-key");
+    const sent: Array<Record<string, unknown>> = [];
+    const { listeners, els } = loadScript(await page(DEV_GOOGLE), {
+      requestPort: async () => port,
+      fetch: async (_url: string, init: { body: string }) => {
+        sent.push(JSON.parse(init.body) as Record<string, unknown>);
+        return { ok: true, status: 200, json: async () => ({}) };
+      },
+    });
+    els.get("key-label")!.value = "  vein-station-北九州 ";
+    listeners.get("key-label:input")!();
+    await listeners.get("rewrite-prod:click")!();
+    expect(commands).toContain("AUTH KEYGEN FORCE");
+    expect(sent).toEqual([
+      {
+        pubkey: "new-key-1",
+        replaces_pubkey: "old-key",
+        dev_device: false,
+        usage: "kiosk",
+        label: "vein-station-北九州",
+      },
+    ]);
+    expect(els.get("result")!.innerHTML).toContain("Vein Station を運行者端末として本番で登録しました");
+  });
+
+  for (const [name, value] of [
+    ["空 (空白だけ)", "   "],
+    ["65 文字", "a".repeat(65)],
+  ] as const) {
+    it(`範囲外 (${name}) はボタンを押せず、押されても機体を選ばず何も送らない`, async () => {
+      let asked = 0;
+      let fetched = 0;
+      const { listeners, els } = loadScript(await page(DEV_GOOGLE), {
+        requestPort: async () => {
+          asked++;
+          return fakePort("old-key").port;
+        },
+        fetch: async () => {
+          fetched++;
+          return { ok: true, status: 200, json: async () => ({}) };
+        },
+      });
+      els.get("key-label")!.value = value;
+      listeners.get("key-label:input")!();
+      expect(els.get("rewrite-prod")!.disabled).toBe(true);
+      expect(els.get("rewrite-dev")!.disabled).toBe(true);
+      expect(els.get("key-label-note")!.textContent).toBe("鍵のラベルは 1〜64 文字で入れてください");
+      await listeners.get("rewrite-prod:click")!();
+      expect(asked).toBe(0);
+      expect(fetched).toBe(0);
+      expect(els.get("result")!.innerHTML).toContain("鍵のラベルは 1〜64 文字で入れてください");
+      expect(els.get("rewrite-prod")!.disabled).toBe(true);
+    });
+  }
+
+  it("/device/setup の書き直しはラベルを渡さない (Vein Station / Vein Base は KEY_ONLY_REWRITES のラベルのまま)", async () => {
+    const setup = await (
+      await handleDeviceSetupPage(getReq("/device/setup", await cookie(DEV_GOOGLE)), makeEnv())
+    ).text();
+    expect(setup).toContain("rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn]));");
+    expect(setup).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn]));");
+    expect(KEY_REWRITE_SCRIPT).toContain("if (keyOnly && label !== undefined) rewrite.label = label;");
+    expect(KEY_REWRITE_SCRIPT).toContain("const label = labelOf ? labelOf() : undefined;");
+  });
+});
+
+type Handler = () => unknown;
+interface FakeEl {
+  id: string;
+  value: string;
+  disabled: boolean;
+  textContent: string;
+  innerHTML: string;
+  style: Record<string, string>;
+  scrollTop: number;
+  scrollHeight: number;
+  addEventListener: (type: string, fn: Handler) => void;
+}
+
+/** ページの script を偽の DOM で読み込む。要素は id ごとに 1 つ、listener は "id:type" で返す。 */
+function loadScript(
+  html: string,
+  opts: { requestPort?: () => Promise<unknown>; fetch?: (url: string, init: { body: string }) => Promise<unknown> } = {},
+) {
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
+  const listeners = new Map<string, Handler>();
+  const els = new Map<string, FakeEl>();
+  const getElementById = (id: string): FakeEl | null => {
+    if (!ids.has(id)) return null;
+    if (!els.has(id)) {
+      els.set(id, {
+        id,
+        value: html.match(new RegExp(`id="${id}" value="([^"]*)"`))?.[1] ?? "",
+        disabled: false,
+        textContent: "",
+        innerHTML: "",
+        style: {},
+        scrollTop: 0,
+        scrollHeight: 0,
+        addEventListener: (type, fn) => listeners.set(`${id}:${type}`, fn),
+      });
+    }
+    return els.get(id)!;
+  };
+  const [src] = scriptsOf(html);
+  expect(src).toBeTruthy();
+  new Function("document", "navigator", "fetch", "confirm", src!)(
+    { getElementById },
+    { serial: { requestPort: opts.requestPort ?? (async () => null) } },
+    opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })),
+    () => true,
+  );
+  return { listeners, els };
+}
+
+/** AUTH PUBKEY / AUTH KEYGEN [FORCE] / PING に答える偽の機体 (WebSerial の port)。 */
+function fakePort(initialPubkey: string | null) {
+  let pubkey = initialPubkey;
+  let generated = 0;
+  const commands: string[] = [];
+  const queue: Uint8Array[] = [];
+  let waiting: ((r: { value?: Uint8Array; done: boolean }) => void) | null = null;
+  const emit = (line: string) => {
+    const chunk = new TextEncoder().encode(line + "\n");
+    if (waiting) {
+      const w = waiting;
+      waiting = null;
+      w({ value: chunk, done: false });
+    } else queue.push(chunk);
+  };
+  const port = {
+    open: async () => {},
+    close: async () => {},
+    setSignals: async () => {},
+    writable: {
+      getWriter: () => ({
+        write: async (data: Uint8Array) => {
+          const cmd = new TextDecoder().decode(data).trim();
+          commands.push(cmd);
+          if (cmd === "PING") emit("PONG");
+          else if (cmd === "AUTH PUBKEY") emit(pubkey ? `AUTH PUBKEY ${pubkey}` : "ERR AUTH: no key");
+          else if (cmd === "AUTH KEYGEN" && pubkey) emit("ERR AUTH: key exists");
+          else if (cmd === "AUTH KEYGEN" || cmd === "AUTH KEYGEN FORCE") {
+            pubkey = `new-key-${++generated}`;
+            emit(`AUTH PUBKEY ${pubkey}`);
+          }
+        },
+        releaseLock: () => {},
+      }),
+    },
+    readable: {
+      getReader: () => ({
+        read: () =>
+          new Promise<{ value?: Uint8Array; done: boolean }>((resolve) => {
+            const next = queue.shift();
+            if (next) resolve({ value: next, done: false });
+            else waiting = resolve;
+          }),
+        cancel: async () => {
+          waiting?.({ done: true });
+        },
+      }),
+    },
+  };
+  return { port, commands };
+}
