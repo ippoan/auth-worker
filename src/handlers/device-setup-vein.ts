@@ -1,0 +1,153 @@
+/**
+ * GET /device/setup/vein — Vein Station (指静脈の端末) を運行者端末として用意する 1 本道のページ
+ * (Refs ippoan/auth-worker#776)。
+ *
+ *   1. ファームを焼く — インストーラー (alc-app-s3 の Pages の vein.html) を新しいタブで開く
+ *   2. 運行者端末の鍵 — /device/setup の「接続中の機体を書き直す」の Vein Station と同じ処理
+ *      (KEY_ONLY_REWRITES["vein-station"] = 用途 kiosk・ラベル vein-station)。鍵は session の
+ *      テナントに登録されるので、テナントとログイン中のメールアドレスをこの手順の上に出す
+ *   3. 確かめる — 指静脈の照合の数値の「つなぐ」と「1:N で照合」
+ *   4. 完了 — キオスクの点呼の画面を再読み込みする案内
+ *
+ * 2 と 3 の script は /device/setup と共有 (device-setup-scripts.ts)。鍵の手順は開発用 / 本番を
+ * 明示する (dev_device) ので、サーバ側で開発者の Google session だけが通る (explicitDevDevice)。
+ * 画面も同じ判定 (isDeveloperGoogleSession) で、通らない人には鍵の手順から先を出さない。
+ */
+
+import type { Env } from "../index";
+import { escapeHtml } from "../lib/html";
+import { isDeveloperGoogleSession } from "../lib/developer";
+import { PAGES_BASE, issuerOf, pageSession, type OperatorSession } from "./device-setup";
+import {
+  KEY_REWRITE_SCRIPT,
+  SERIAL_KNOWN_SCRIPT,
+  VEIN_STATS_SCRIPT,
+  veinStatsHtml,
+} from "./device-setup-scripts";
+
+/** GET /device/setup/vein (要ログイン。ログインしていないときの扱いは /device/setup と同じ)。 */
+export async function handleDeviceSetupVeinPage(request: Request, env: Env): Promise<Response> {
+  const session = await pageSession(request, env, "/device/setup/vein");
+  if (session instanceof Response) return session;
+  return new Response(veinSetupPage(issuerOf(env), session), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+function veinSetupPage(issuer: string, session: OperatorSession): string {
+  const canWriteKey = isDeveloperGoogleSession(session);
+  const installerUrl = `${PAGES_BASE}/vein.html`;
+  const keyStep = canWriteKey
+    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体の中で
+署名鍵を作り直し、用途「運行者端末」・下のラベルで上のテナントに登録します。この機体の前の鍵があれば、
+それだけが失効します (ほかの機体の鍵はそのまま)。拠点へ送る機体は「本番」を押してください。</p>
+<input type="hidden" id="rewrite-kind" value="vein-station">
+<p><label for="key-label">鍵のラベル (1〜64 文字。拠点を入れると一覧で見分けられます)</label><br>
+<input id="key-label" maxlength="64" placeholder="vein-station-北九州" style="font-size:1rem;padding:.4rem .6rem;border:1px solid #ccc;border-radius:.4rem;width:16rem"></p>
+<p id="key-label-note" class="ng"></p>
+<p><button id="rewrite-prod" type="button" style="background:#1a56db">本番の運行者端末として鍵を付ける</button>
+<button id="rewrite-dev" type="button" style="background:#b45309">開発用として鍵を付ける</button></p>
+<p id="result"></p>
+<p><a href="#step3">鍵を付けたら次へ ↓</a></p>`
+    : `<p class="ng">鍵を付けられるのは、開発者のアカウントで Google からログインしたときだけです。</p>
+<p class="muted">この手順から先は進めません。開発者に頼むか、開発者のアカウントで Google からログインし直してください。</p>`;
+  const laterSteps = canWriteKey
+    ? `<section id="step3">
+<h2>3. 照合で確かめる</h2>
+<p class="muted">USB でつないだまま「つなぐ」を押して機体を選び、「1:N で照合」で登録済みの乗務員の指を置いてください。
+結果が「静脈」か「指紋互換」なら通っています。<b>点呼の画面のタブが Vein をつかんでいる間はつなげません</b> —
+そのタブを閉じてから押してください。終わったら「切る」を押します。</p>
+${veinStatsHtml(false)}
+</section>
+<section id="step4">
+<h2>4. 完了</h2>
+<p>キオスクにつなぎ、点呼の画面を再読み込みしてください。</p>
+</section>`
+    : "";
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vein Station のセットアップ</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:36rem;margin:2.5rem auto;padding:0 1rem;color:#1a1a1a}
+h1{font-size:1.3rem}
+h2{font-size:1.05rem;margin-top:2rem}
+section{border-top:1px solid #e2e5e9;margin-top:1.5rem}
+button{font-size:1rem;padding:.6rem 1.2rem;border-radius:.4rem;border:0;cursor:pointer;background:#1a7f37;color:#fff}
+button:disabled{background:#9ca3af;cursor:default}
+a.button{display:inline-block;font-size:1rem;padding:.6rem 1.2rem;border-radius:.4rem;background:#1a7f37;color:#fff;text-decoration:none}
+label{color:#444;font-size:.9rem}
+pre{background:#f6f8fa;border:1px solid #e2e5e9;border-radius:.4rem;padding:.8rem;font-size:.82rem;
+    height:8rem;overflow-y:auto;white-space:pre-wrap}
+.muted{color:#666;font-size:.85rem}
+.ok{color:#1a7f37;font-weight:600}.ng{color:#b91c1c;font-weight:600}
+.tenant{background:#fef3c7;border:1px solid #f59e0b;border-radius:.4rem;padding:.6rem .8rem}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{border:1px solid #e2e5e9;padding:.35rem .6rem;text-align:left}
+th{background:#f6f8fa;color:#444;font-weight:600}
+</style></head>
+<body>
+<h1>Vein Station のセットアップ</h1>
+<p class="muted">Vein Station (指静脈の端末) を運行者端末として用意します。上から順に進めてください。
+Chrome / Edge のみ (WebSerial)。機体は USB でこの PC につないでおきます。
+ほかの機種や、登録済みの機体の一覧は <a href="${escapeHtml(issuer)}/device/setup">デバイス登録</a> へ。</p>
+<section id="step1">
+<h2>1. ファームを焼く</h2>
+<p><a class="button" href="${escapeHtml(installerUrl)}" target="_blank" rel="noopener">インストーラーを開く (新しいタブ)</a></p>
+<p class="muted">開いたタブで Vein Station のファームを選んで書き込みます。書き込みが済んだらそのタブを閉じ、このページへ戻ってください。</p>
+<p><a href="#step2">焼けたら次へ ↓</a></p>
+</section>
+<section id="step2">
+<h2>2. 運行者端末の鍵を付ける</h2>
+<p class="tenant">このテナントに登録されます: <b id="tenant-id">${escapeHtml(session.tenantId)}</b><br>
+ログイン中: <b id="operator-email">${escapeHtml(session.email)}</b><br>
+<span class="muted">送り先の拠点のテナントでないときは、ログインし直してから押してください。</span></p>
+${keyStep}
+</section>
+${laterSteps}
+${canWriteKey ? keyScript(issuer) : ""}<p class="muted">${escapeHtml(issuer)}</p>
+</body></html>`;
+}
+
+/** 鍵を付ける手順と確かめる手順の script (どちらも /device/setup と共有の処理を呼ぶ)。 */
+function keyScript(issuer: string): string {
+  return `<pre id="log"></pre>
+<script>
+"use strict";
+const ISSUER = ${JSON.stringify(issuer)};
+const resultEl = document.getElementById("result");
+const logEl = document.getElementById("log");
+function log(line) {
+  logEl.textContent += line + "\\n";
+  logEl.scrollTop = logEl.scrollHeight;
+}
+// このページは署名鍵だけを書き (端末の鍵を書く機種は無い)、鍵と端末の一覧も無い
+const PAIRABLE_KINDS = [];
+function loadAlarmKeys() {}
+function loadDevices() {}
+${SERIAL_KNOWN_SCRIPT}
+${VEIN_STATS_SCRIPT}
+${KEY_REWRITE_SCRIPT}
+const rewriteDevBtn = document.getElementById("rewrite-dev");
+const rewriteProdBtn = document.getElementById("rewrite-prod");
+// 鍵のラベル: 初期値は KEY_ONLY_REWRITES のもの。サーバ (alarm-key.ts の isValidLabel) と同じ 1〜64 文字
+// (前後の空白は落とす) で、範囲外のあいだはボタンを押せない
+const keyLabelInput = document.getElementById("key-label");
+const keyLabelNote = document.getElementById("key-label-note");
+keyLabelInput.value = KEY_ONLY_REWRITES["vein-station"].label;
+function keyLabel() {
+  const label = keyLabelInput.value.trim();
+  if (label.length < 1 || label.length > 64) throw new Error("鍵のラベルは 1〜64 文字で入れてください");
+  return label;
+}
+function syncKeyLabel() {
+  let note = "";
+  try { keyLabel(); } catch (e) { note = e.message; }
+  keyLabelNote.textContent = note;
+  rewriteDevBtn.disabled = rewriteProdBtn.disabled = note !== "";
+}
+keyLabelInput.addEventListener("input", syncKeyLabel);
+syncKeyLabel();
+rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
+rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel).then(syncKeyLabel));
+</script>`;
+}

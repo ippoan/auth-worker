@@ -117,6 +117,7 @@ import {
   handleDeviceSetupSite,
   handleDeviceSetupLatest,
 } from "./handlers/device-setup";
+import { handleDeviceSetupVeinPage } from "./handlers/device-setup-vein";
 import {
   handleMakerCertificationAttachment,
   handleMakerCertificationData,
@@ -915,6 +916,9 @@ export default {
           // CoreS3 の USB provisioning ページ (WebSerial、Refs #365)。
           case "/device/setup":
             return await handleDeviceSetupPage(request, env);
+          // Vein Station を運行者端末として用意する 1 本道のページ (Refs #776)。
+          case "/device/setup/vein":
+            return await handleDeviceSetupVeinPage(request, env);
           // 登録済みデバイス一覧 (cookie session、ページの表示用)。
           case "/device/setup/list":
             return await handleDeviceSetupList(request, env);
