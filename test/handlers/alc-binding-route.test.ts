@@ -108,6 +108,15 @@ describe("resolveAlcBinding", () => {
     expect(resolveAlcBinding("/api/vein/identify", env, "internal")).toBeNull();
   });
 
+  it("重複の通知 (端末の口) と端末の一時除外 (管理者の口) は /api/vein/ の総括行で届く (Refs ippoan/alc-app#745)", () => {
+    const { binding, env } = setup();
+    const target = { fetcher: binding, host: "alc-vein" };
+    expect(resolveAlcBinding("/api/vein/enroll-collisions", env, "device", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/enroll-collisions", env, "browser", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/device-exclusions", env, "browser", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/device-exclusions/ex-1", env, "browser", "DELETE")).toEqual(target);
+  });
+
   it("vein の認証ログの開発者口は rpc に method を絞って開け、画面用・端末用は従来どおり引ける", () => {
     const { binding, env } = setup();
     const target = { fetcher: binding, host: "alc-vein" };
