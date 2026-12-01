@@ -588,7 +588,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     methods: { browser: ["GET", "PUT"] },
   },
   // 点呼の営業所と、車両・運行管理者の所属 (管理画面の「点呼の営業所」。判定の点呼の方法を所属で決める)
-  { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser"], methods: { browser: ["GET", "POST"] } },
+  // 一覧の GET だけは運行管理者席の鍵にも (IT点呼の画面の遠隔点呼の試験で営業所を選ぶ。device-data-proxy の許可表と対)
+  { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET"] } },
   {
     match: "pattern",
     pattern: /^\/api\/tenko\/offices\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
