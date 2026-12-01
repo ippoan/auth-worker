@@ -390,6 +390,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "GET", path: "/api/vein/module-templates/pending" },
     { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
     { method: "POST", path: "/api/vein/identify" },
+    // 登録がモジュールの重複検査で止まったときの管理者への通知 (Refs ippoan/alc-app#745)。
+    { method: "POST", path: "/api/vein/enroll-collisions" },
     { method: "GET", path: "/api/employees/emp-1" },
     { method: "GET", path: "/api/timecard/punches" },
     { method: "GET", path: "/api/timecard/punches/csv" },
@@ -549,6 +551,12 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "GET", path: "/api/vein/templates/emp-1/approve-by-employee" },
       { method: "PUT", path: "/api/vein/templates/emp-1/approve-by-employee" },
       { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee/extra" },
+      // 重複の通知は POST だけ。端末の一時除外 (管理者の口) は端末に開けない (Refs ippoan/alc-app#745)。
+      { method: "GET", path: "/api/vein/enroll-collisions" },
+      { method: "POST", path: "/api/vein/enroll-collisions/extra" },
+      { method: "GET", path: "/api/vein/device-exclusions" },
+      { method: "POST", path: "/api/vein/device-exclusions" },
+      { method: "DELETE", path: "/api/vein/device-exclusions/ex-1" },
     ];
     for (const { method, path } of cases) {
       const res = await handleDeviceDataProxy(
@@ -718,6 +726,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     // 席の画面の「指静脈の登録」(承認待ちとして預ける) と、NFC で乗務員を決める口 (オーナー決定 2026-11-06)
     { method: "PUT", path: "/api/vein/templates/emp-1" },
     { method: "PUT", path: "/api/vein/templates/emp-1/module" },
+    // 登録がモジュールの重複検査で止まったときの管理者への通知 (Refs ippoan/alc-app#745)
+    { method: "POST", path: "/api/vein/enroll-collisions" },
     { method: "POST", path: "/api/employees/lookup" },
     // 運行管理者のダッシュボードの読み取り専用の画面 (オーナー決定 2026-10-31)
     { method: "GET", path: "/api/tenko/dashboard" },
@@ -798,6 +808,12 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
       { method: "GET", path: "/api/vein/templates/emp-1" },
       { method: "GET", path: "/api/vein/templates/pending" },
+      // 重複の通知は POST だけ。端末の一時除外 (管理者の口) は端末に開けない (Refs ippoan/alc-app#745)。
+      { method: "GET", path: "/api/vein/enroll-collisions" },
+      { method: "POST", path: "/api/vein/enroll-collisions/extra" },
+      { method: "GET", path: "/api/vein/device-exclusions" },
+      { method: "POST", path: "/api/vein/device-exclusions" },
+      { method: "DELETE", path: "/api/vein/device-exclusions/ex-1" },
     ];
     for (const { method, path } of cases) {
       const res = await handleDeviceDataProxy(

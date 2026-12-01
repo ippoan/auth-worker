@@ -184,6 +184,11 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 新しい種類の到達面ではない (alc-vein-worker 側は tenant ヘッダーを信じ、認可はこの表だけ)。
  * 測定台と運行管理者席の鍵にも同じ 1 本を開ける。
  *
+ * 登録の重複の通知 (`POST /api/vein/enroll-collisions`、Refs ippoan/alc-app#745): 指静脈の登録がモジュールの
+ * 重複検査で止まったとき、端末が alc-vein-worker に管理者へのメールを送らせる。生体記録は返さず、書くのは通知の
+ * 記録だけ。運行管理者席の鍵にも同じ 1 本を開ける (席の画面の「指静脈の登録」から呼ばれるため)。**同じ件で足した
+ * 「端末の一時除外の管理」の口は管理者の口で、端末の表には入れない** (管理者の browser JWT だけ)。
+ *
  * カードの持ち主の照会 (`POST /api/timecard/cards/lookup`、body に `card_id`、
  * Refs ippoan/alc-app#387)。運転者の端末 (ブラウザ) に USB で繋いだ機体が社員証を読んだとき、
  * 画面が「このカードは誰のものか」をサーバーに引くのに使う。**読み取りだけの照会**で、
@@ -218,6 +223,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/approve-by-employee$/ },
   { method: "POST", pattern: /^\/api\/vein\/identify$/ },
+  { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "GET", pattern: /^\/api\/employees\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches\/csv$/ },
@@ -389,6 +395,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 席の画面の「指静脈の登録」(承認待ちとして預ける。下の doc)
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module$/ },
+  // 登録がモジュールの重複検査で止まったときの管理者への通知 (KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
