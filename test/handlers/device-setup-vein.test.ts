@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { handleDeviceSetupVeinPage } from "../../src/handlers/device-setup-vein";
 import { handleDeviceSetupPage } from "../../src/handlers/device-setup";
-import { KEY_REWRITE_SCRIPT, VEIN_STATS_SCRIPT } from "../../src/handlers/device-setup-scripts";
+import { KEY_REWRITE_SCRIPT, VEIN_STATS_SCRIPT, veinStatsHtml } from "../../src/handlers/device-setup-scripts";
 import { DEVELOPER_EMAILS } from "../../src/lib/developer";
 import { createMockKV } from "../helpers/mock-env";
 import { signTestJwt } from "../helpers/test-jwt";
@@ -102,14 +102,18 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
     expect(html).toContain("キオスクにつなぎ、点呼の画面を再読み込みしてください");
   });
 
-  it("確かめる手順は「つなぐ」「1:N で照合」(と「切る」) だけ", async () => {
+  it("確かめる手順は「つなぐ → テスト用の登録 → 1:N で照合 → この ID を消す → 切る」の順 (1:1 照合と厳しさは出さない)", async () => {
     const html = await page(DEV_GOOGLE);
-    for (const id of ["connect", "identify", "disconnect", "status", "body"]) {
-      expect(html).toContain(`id="vein-stats-${id}"`);
-    }
-    for (const id of ["verify", "security", "id", "enroll-id", "enroll-count", "enroll", "clear"]) {
-      expect(html).not.toContain(`id="vein-stats-${id}"`);
-    }
+    const order = ["connect", "enroll-id", "enroll-count", "enroll", "identify", "clear", "disconnect"].map((id) => {
+      const i = html.indexOf(`id="vein-stats-${id}"`);
+      expect(i, id).toBeGreaterThan(-1);
+      return i;
+    });
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    for (const id of ["status", "body"]) expect(html).toContain(`id="vein-stats-${id}"`);
+    for (const id of ["verify", "security", "id"]) expect(html).not.toContain(`id="vein-stats-${id}"`);
+    expect(html).toContain("テスト用に自分の指を登録して、1:N で照合して通るか確かめます");
+    expect(html).toContain("試しに登録した指は、拠点へ送る前に「この ID を消す」で消してください");
   });
 
   it("鍵と照合の script は /device/setup と同じ共有の処理で、Vein Station を運行者端末として書き直す", async () => {
@@ -138,7 +142,9 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
         "rewrite-prod:click",
         "replug-cancel:click",
         "vein-stats-connect:click",
+        "vein-stats-clear:click",
         "vein-stats-disconnect:click",
+        "vein-stats-enroll:click",
         "vein-stats-identify:click",
       ].sort(),
     );
@@ -220,6 +226,54 @@ describe("handleDeviceSetupVeinPage — 鍵のラベルを画面で指定する"
     expect(setup).toContain("rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn]));");
     expect(KEY_REWRITE_SCRIPT).toContain("if (keyOnly && label !== undefined) rewrite.label = label;");
     expect(KEY_REWRITE_SCRIPT).toContain("const label = labelOf ? labelOf() : undefined;");
+  });
+});
+
+describe("handleDeviceSetupVeinPage — 手順 3 でテスト用に自分の指を登録して消す", () => {
+  it("つなぐ → この ID に登録 → この ID を消す で、/device/setup と同じコマンドを機体へ送る", async () => {
+    const { port, commands } = fakePort("old-key");
+    const { listeners, el } = loadScript(await page(DEV_GOOGLE), { requestPort: async () => port });
+    await listeners.get("vein-stats-connect:click")!();
+    expect(el("vein-stats-status").textContent).toBe("つないでいます。照合の厳しさ: 1");
+    for (const id of ["enroll", "enroll-count", "identify", "clear", "disconnect"]) {
+      expect(el(`vein-stats-${id}`).disabled, id).toBe(false);
+    }
+    el("vein-stats-enroll-id").value = "55";
+    el("vein-stats-enroll-count").value = "4";
+    await listeners.get("vein-stats-enroll:click")!();
+    expect(el("vein-stats-status").textContent).toBe(
+      "ID 55 に登録しました (1234 バイト)。「1:N で照合」で指を置いて、通るか確かめてください",
+    );
+    el("vein-stats-enroll-count").value = "6";
+    await listeners.get("vein-stats-enroll:click")!();
+    await listeners.get("vein-stats-clear:click")!();
+    expect(el("vein-stats-status").textContent).toBe("ID 55 を消しました");
+    expect(commands.filter((c) => c.startsWith("VEIN"))).toEqual([
+      "VEIN SECURITY",
+      "VEIN ENROLL 55",
+      "VEIN ENROLL 55 6",
+      "VEIN SYNC CLEAR 55",
+    ]);
+  });
+
+  it("/device/setup の試し用の登録と同じ要素 (共有の veinStatsHtml / VEIN_STATS_SCRIPT) を使う", async () => {
+    const html = await page(DEV_GOOGLE);
+    const setup = await (
+      await handleDeviceSetupPage(getReq("/device/setup", await cookie(DEV_GOOGLE)), makeEnv())
+    ).text();
+    expect(html).toContain(veinStatsHtml(false));
+    expect(setup).toContain(veinStatsHtml(true));
+    for (const tag of [
+      '<input id="vein-stats-enroll-id" value="50" size="3" inputmode="numeric">',
+      '<select id="vein-stats-enroll-count" disabled>',
+      '<button id="vein-stats-enroll" disabled>この ID に登録</button>',
+      '<button id="vein-stats-clear" disabled>この ID を消す</button>',
+    ]) {
+      expect(html).toContain(tag);
+      expect(setup).toContain(tag);
+    }
+    // /device/setup は登録の後も 1:1 照合へ ID を写す
+    expect(setup).toContain('id="vein-stats-id"');
   });
 });
 
@@ -424,7 +478,8 @@ function loadScript(
     opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })),
     () => true,
   ) as { rewriteConnectedDevice: (dev: boolean, buttons: FakeEl[], labelOf?: () => string, opts?: unknown) => Promise<void> };
-  return { listeners, els, rewriteConnectedDevice: exported.rewriteConnectedDevice };
+  const el = (id: string): FakeEl => getElementById(id)!;
+  return { listeners, els, el, rewriteConnectedDevice: exported.rewriteConnectedDevice };
 }
 
 type SerialHandler = (ev: { target: unknown }) => void;
@@ -492,7 +547,12 @@ function fakePort(
           commands.push(cmd);
           if (cmd === "PING") {
             if (!opts.silent) emit("PONG");
-          }
+          } else if (cmd === "VEIN SECURITY") emit("VEIN SECURITY 1");
+          else if (/^VEIN ENROLL \d+/.test(cmd)) {
+            const id = cmd.split(" ")[2];
+            emit("EVT VEIN PLACE 1 4");
+            emit(`VEIN RECORD ${id} END 1234`);
+          } else if (/^VEIN SYNC CLEAR \d+$/.test(cmd)) emit(`VEIN SYNC CLEARED ${cmd.split(" ")[3]}`);
           else if (cmd === "AUTH PUBKEY") emit(pubkey ? `AUTH PUBKEY ${pubkey}` : "ERR AUTH: no key");
           else if (cmd === "AUTH KEYGEN" && pubkey) emit("ERR AUTH: key exists");
           else if (cmd === "AUTH KEYGEN" || cmd === "AUTH KEYGEN FORCE") {

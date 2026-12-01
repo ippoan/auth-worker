@@ -17,29 +17,42 @@ export const SERIAL_KNOWN_SCRIPT = `// CoreS3 は ESP-IDF ログが混在する�
 // PRINTER は PRINTER STATUS / PRINTER ADDR コマンドの応答表示用 (印刷ブリッジ)
 const KNOWN = /^(OK|ERR|AUTH|EVT|WS|STATUS|PONG|CFG|PRINTER)\\b/;`;
 
+/** 試し用の登録の ID と撮る本数 (`veinStatsHtml` の 2 つの形で共有)。 */
+const VEIN_ENROLL_INPUTS = `<label>ID <input id="vein-stats-enroll-id" value="50" size="3" inputmode="numeric"></label>
+<label style="margin-left:.5rem">撮る本数 <select id="vein-stats-enroll-count" disabled>
+  <option value="4">4 (既定)</option><option value="5">5</option><option value="6">6</option>
+</select></label>`;
+
 /**
  * 指静脈の照合の数値の操作欄と表 (Refs ippoan/alc-app-s3#352)。
- * full = false は「つなぐ」「1:N で照合」「切る」だけ (/device/setup/vein の確かめる手順)。
+ * full = true は /device/setup の全部 (1:1 照合・照合の厳しさ・試し用の登録)。full = false は /device/setup/vein の
+ * 確かめる手順で、「つなぐ → 試し用の登録 → 1:N で照合 → この ID を消す → 切る」の順に並べる (Refs ippoan/auth-worker#776)。
+ * 要素の id と script (`VEIN_STATS_SCRIPT`) はどちらも同じ。
  */
 export function veinStatsHtml(full: boolean): string {
-  return `<p><button id="vein-stats-connect">つなぐ</button>
+  const controls = full
+    ? `<p><button id="vein-stats-connect">つなぐ</button>
 <button id="vein-stats-identify" disabled>1:N で照合</button>
-${full ? `<label style="margin-left:.5rem">ID <input id="vein-stats-id" value="10" size="3" inputmode="numeric"></label>
+<label style="margin-left:.5rem">ID <input id="vein-stats-id" value="10" size="3" inputmode="numeric"></label>
 <button id="vein-stats-verify" disabled>この ID と 1:1 で照合</button>
 <label style="margin-left:.5rem">照合の厳しさ <select id="vein-stats-security" disabled>
   <option value="">(読むだけ)</option><option value="0">0 (緩い)</option><option value="1">1 (工場の既定)</option><option value="2">2 (厳しい)</option>
 </select></label>
-` : ""}<button id="vein-stats-disconnect" disabled>切る</button></p>${full ? `
-<p>試し用の登録: <label>ID <input id="vein-stats-enroll-id" value="50" size="3" inputmode="numeric"></label>
-<label style="margin-left:.5rem">撮る本数 <select id="vein-stats-enroll-count" disabled>
-  <option value="4">4 (既定)</option><option value="5">5</option><option value="6">6</option>
-</select></label>
+<button id="vein-stats-disconnect" disabled>切る</button></p>
+<p>試し用の登録: ${VEIN_ENROLL_INPUTS}
 <button id="vein-stats-enroll" disabled>この ID に登録</button>
 <button id="vein-stats-clear" disabled>この ID を消す</button></p>
 <p class="muted">この端末だけで撮った記録を、空いている ID (例: 50) に登録して 1:1 で照合すると、ほかの端末と混ぜた記録が
 原因かを切り分けられます。この登録はサーバーに預けず、乗務員にも結び付きません。<b>試し終わったら「この ID を消す」</b>
 (運用中の ID — 乗務員が登録済みの ID — を消すと、その人はこの端末で照合できなくなります。次の同期で戻ります)。
-本数 5・6 は対応したファームが要ります (古いファームは ERR を返します)。</p>` : ""}
+本数 5・6 は対応したファームが要ります (古いファームは ERR を返します)。</p>`
+    : `<p><button id="vein-stats-connect">つなぐ</button></p>
+<p>テスト用の登録: ${VEIN_ENROLL_INPUTS}
+<button id="vein-stats-enroll" disabled>この ID に登録</button></p>
+<p><button id="vein-stats-identify" disabled>1:N で照合</button>
+<button id="vein-stats-clear" disabled>この ID を消す</button>
+<button id="vein-stats-disconnect" disabled>切る</button></p>`;
+  return `${controls}
 <p id="vein-stats-status" class="muted"></p>
 <table id="vein-stats" style="display:none">
 <thead><tr><th>時刻</th><th>照合</th><th>結果</th><th>ID</th><th>静脈の点数</th><th>閾値 0/1/2</th><th>1 段目の候補</th><th>候補の値</th><th>ms</th></tr></thead>
@@ -54,7 +67,7 @@ export const VEIN_STATS_SCRIPT = `// 指静脈の照合の数値 (Refs ippoan/al
 const veinStats = {
   port: null, writer: null, reader: null, lines: [], pendingLog: null,
   btn: (id) => document.getElementById("vein-stats-" + id),
-  // その id の要素が在るときだけ listener を付ける (/device/setup/vein は「つなぐ」と「1:N で照合」だけ)
+  // その id の要素が在るときだけ listener を付ける (/device/setup/vein は 1:1 照合と照合の厳しさが無い)
   on: (id, type, fn) => { const el = veinStats.btn(id); if (el) el.addEventListener(type, fn); },
 };
 function veinStatsStatus(text, err) {
@@ -239,8 +252,11 @@ async function veinStatsEnroll() {
     }, 300);
     try {
       const end = await veinStatsWait(new RegExp("^VEIN RECORD " + id + " END \\\\d+$"), 120000, from);
-      veinStatsStatus("ID " + id + " に登録しました (" + end.split(" ")[4] + " バイト)。この ID と 1:1 で照合できます");
-      veinStats.btn("id").value = String(id);
+      // 1:1 照合の欄 (#vein-stats-id) は /device/setup にだけ在る。/device/setup/vein は 1:N で確かめる
+      const verifyId = veinStats.btn("id");
+      veinStatsStatus("ID " + id + " に登録しました (" + end.split(" ")[4] + " バイト)。" +
+        (verifyId ? "この ID と 1:1 で照合できます" : "「1:N で照合」で指を置いて、通るか確かめてください"));
+      if (verifyId) verifyId.value = String(id);
     } finally {
       clearInterval(placeTimer);
     }
