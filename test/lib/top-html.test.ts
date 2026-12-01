@@ -299,6 +299,18 @@ describe("renderStagingFooter", () => {
   });
 });
 
+describe("メニュー「Vein Station のセットアップ」", () => {
+  it("「デバイス登録 (CoreS3)」の直後に、隠さずに置く (権限はページ側で判定する)", () => {
+    const html = renderTopPage([], "https://auth.example.com");
+    const coreS3 = html.indexOf('<a href="/device/setup" class="nav-item">');
+    const vein = html.indexOf('<a href="/device/setup/vein" class="nav-item">');
+    expect(coreS3).toBeGreaterThan(-1);
+    expect(vein).toBeGreaterThan(coreS3);
+    expect(html.slice(coreS3, vein)).toMatch(/^<a href="\/device\/setup" class="nav-item">\s*<div class="nav-item-icon">🔌<\/div>デバイス登録 \(CoreS3\)\s*<\/a>\s*$/);
+    expect(html).toContain('<div class="nav-item-icon">🖐</div>Vein Station のセットアップ');
+  });
+});
+
 describe("開発者だけのメニュー「自動点呼機器の認定申請」", () => {
   afterAll(() => {
     // @ts-expect-error test-only global stub
