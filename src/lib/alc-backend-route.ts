@@ -405,14 +405,15 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "prefix", path: "/api/maintenance/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },
   { match: "prefix", path: "/api/timecard/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
   { match: "prefix", path: "/api/employees/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
-  // 端末の測定・打刻 (W6a)。取り込みは内部用の POST、一覧は画面用・RPC の GET
+  // 端末の測定・打刻 (W6a)。取り込みは内部用の POST、一覧は画面用・RPC の GET。
+  // 一覧の GET は端末の鍵にも (運行管理者の点呼タブ = 管理画面と同じ点呼の表を席の鍵で読む。device-data-proxy の許可表と対)
   {
     match: "exact",
     path: "/api/hub/measurements",
     binding: "ALC_PEOPLE",
     host: "alc-people",
-    proxies: ["browser", "internal", "rpc"],
-    methods: { browser: ["GET"], internal: ["POST"], rpc: ["GET"] },
+    proxies: ["browser", "internal", "rpc", "device"],
+    methods: { browser: ["GET"], internal: ["POST"], rpc: ["GET"], device: ["GET"] },
   },
   // 端末の登録・管理・報告 (W6b-a)。着信の設定と FCM の口は下の W6b-c、再ペアリングは W6b-b の行。
   // 一覧・承認待ちは画面用と dev の鍵のキオスク (端末用) の GET。設定・最終ログインは画面用 (端末の JWT) とキオスク (端末用)

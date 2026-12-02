@@ -2376,19 +2376,18 @@ describe("端末の測定・打刻 → ALC_PEOPLE binding (W6a、Refs ippoan/rus
     return { people, ...setup({ ALC_PEOPLE: people as unknown as Fetcher }) };
   }
 
-  it("取り込みは内部用の POST、一覧は画面用・RPC の GET だけ", () => {
+  it("取り込みは内部用の POST、一覧は画面用・RPC・端末の鍵の GET だけ", () => {
     const { people, env } = setupPeople();
     const target = { fetcher: people, host: "alc-people" };
     expect(resolveAlcBinding(PATH, env, "internal", "POST")).toEqual(target);
     expect(resolveAlcBinding(PATH, env, "browser", "GET")).toEqual(target);
     expect(resolveAlcBinding(PATH, env, "rpc", "GET")).toEqual(target);
+    expect(resolveAlcBinding(PATH, env, "device", "GET")).toEqual(target);
     expect(resolveAlcBinding(PATH, env, "internal", "GET")).toBeNull();
-    for (const proxy of ["browser", "rpc"] as const) {
+    for (const proxy of ["browser", "rpc", "device"] as const) {
       expect(resolveAlcBinding(PATH, env, proxy, "POST"), proxy).toBeNull();
     }
-    for (const proxy of ["device", "admin"] as const) {
-      expect(resolveAlcBinding(PATH, env, proxy, "GET"), proxy).toBeNull();
-    }
+    expect(resolveAlcBinding(PATH, env, "admin", "GET")).toBeNull();
     for (const path of ["/api/hub/measurementsx", "/api/hub/measurements/x", "/api/hub/"]) {
       expect(resolveAlcBinding(path, env, "internal", "POST"), path).toBeNull();
     }
