@@ -717,6 +717,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     // 指静脈の照合データの読み取り (運行管理者の入口の指静脈ログイン)
     { method: "GET", path: "/api/vein/module-templates" },
     { method: "GET", path: "/api/vein/templates" },
+    // 席の画面の「未承認の指静脈」(運行管理者の指で承認。オーナー決定 2026-12-02)
+    { method: "GET", path: "/api/vein/module-templates/pending" },
+    { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
     // 席の機体で撮った記録の追加 (Refs ippoan/alc-app#558)
     { method: "PUT", path: "/api/vein/templates/emp-1/module/devices" },
     // 照合が通った後の 1 本で一番古い 1 本を入れ替える。
@@ -793,7 +796,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "POST", path: "/api/upload" },
       // 予定でも kiosk 側の口 (乗務員ごとの未実施一覧) は運行管理者の表に無い。
       { method: "GET", path: "/api/tenko/schedules/pending/emp-1" },
-      // 指静脈は照合データの読み取り 2 本・登録の預け入れ・記録の追加だけ。照合・承認・1 件の読み取りは開けない
+      // 指静脈は照合データの読み取り 2 本・登録の預け入れ・記録の追加・運行管理者の指での承認だけ。
+      // 照合・管理者のログインの承認・1 件の読み取りは開けない
       { method: "POST", path: "/api/vein/templates/emp-1/module/devices" },
       { method: "PUT", path: "/api/vein/templates/emp-1/module/devices/dev-1" },
       // 入れ替えは POST だけ。別 method・語尾の余りは 403。
@@ -804,8 +808,11 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
       { method: "POST", path: "/api/vein/identify" },
-      { method: "GET", path: "/api/vein/module-templates/pending" },
-      { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
+      // 承認は運行管理者の指の 2 本だけ。別 method・語尾の余り・管理者のログインの承認は 403
+      { method: "POST", path: "/api/vein/module-templates/pending" },
+      { method: "GET", path: "/api/vein/templates/emp-1/approve-by-employee" },
+      { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee/extra" },
+      { method: "POST", path: "/api/vein/templates/emp-1/approve" },
       { method: "GET", path: "/api/vein/templates/emp-1" },
       { method: "GET", path: "/api/vein/templates/pending" },
       // 重複の通知は POST だけ。端末の一時除外 (管理者の口) は端末に開けない (Refs ippoan/alc-app#745)。
