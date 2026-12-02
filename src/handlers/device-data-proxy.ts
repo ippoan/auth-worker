@@ -306,7 +306,14 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`PUT /api/vein/templates/{employee_id}/module/devices`)・照合が通った後の入れ替え
  * (`POST …/module/devices/rotate`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
  * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`) だけ (両端固定)。
- * 照合 (`POST /api/vein/identify`)・承認の口は開けない。
+ * 照合 (`POST /api/vein/identify`) は開けない。
+ *
+ * **席の画面の「未承認の指静脈」(オーナー決定 2026-12-02)**: 運行管理者の画面のハンバーガーから、運行管理者が
+ * 席の機体 (Vein Base) で指を置いて承認待ちの指静脈を承認する。そのために承認の 2 本
+ * (`GET /api/vein/module-templates/pending`・`POST /api/vein/templates/{employee_id}/approve-by-employee`) を開ける。
+ * 開けて良い理由・書ける範囲は `KIOSK_ROUTES` の doc の「運行管理者による承認」と同じ (承認者は照合で決まった社員で、
+ * alc-vein-worker が役割・承認者自身の登録・自己承認を毎回検査する)。キオスクと測定台の鍵に同じ正規表現で在る口で、
+ * 新しい種類の到達面ではない。管理者のログインの口 (`GET /api/vein/templates/pending`・`POST …/approve`) は開けない。
  *
  * **席の画面の「指静脈の登録」(オーナー決定 2026-11-06)**: 運行管理者の画面のハンバーガーから、運行者の
  * 画面と同じ登録画面を席の機体 (Vein Base) で使う。そのために登録の預け入れ 2 本
@@ -396,6 +403,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/templates$/ },
+  // 席の画面の「未承認の指静脈」(運行管理者が席の機体で指を置いて承認する。下の doc)
+  { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
+  { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/approve-by-employee$/ },
   // 席の画面の「指静脈の登録」(承認待ちとして預ける。下の doc)
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module$/ },
