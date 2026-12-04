@@ -270,31 +270,34 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
   const pre = await adminRequest(request, env);
   if (pre instanceof Response) return pre;
 
-  const fingerprints = await readTenantIndex(env, pre.session.tenantId);
-  const keys: Array<{
-    fingerprint: string;
-    sub: string;
-    label: string;
-    usage: AlarmKeyUsage;
-    created_at: number;
-    revoked_at?: number;
-    dev_device: boolean;
-  }> = [];
-  for (const fingerprint of fingerprints) {
-    const record = await getAlarmKeyRecord(env, fingerprint);
-    // 他 tenant の鍵は索引が指していても混入させない (二重の tenant 検査)。
-    if (!record || record.tenant_id !== pre.session.tenantId) continue;
-    keys.push({
-      fingerprint,
-      sub: `alarm:${fingerprint}`,
-      label: record.label,
-      usage: record.usage,
-      created_at: record.created_at,
-      ...(record.revoked_at !== undefined ? { revoked_at: record.revoked_at } : {}),
-      dev_device: record.dev_device === true,
-    });
-  }
+  const keys = (await listTenantAlarmKeys(env, pre.session.tenantId)).map(({ fingerprint, record }) => ({
+    fingerprint,
+    sub: `alarm:${fingerprint}`,
+    label: record.label,
+    usage: record.usage,
+    created_at: record.created_at,
+    ...(record.revoked_at !== undefined ? { revoked_at: record.revoked_at } : {}),
+    dev_device: record.dev_device === true,
+  }));
   return jsonNoStore({ keys });
+}
+
+/**
+ * tenant に登録済みの警告デバイス鍵 (失効済みも含む) を索引の順で返す。
+ * 他 tenant の鍵は索引が指していても混入させない (record の tenant_id との二重の tenant 検査)。
+ * 呼び手: `handleAlarmKeyList` と `DeviceLabelsEntrypoint` (Refs ippoan/alc-vein-worker#53)。
+ */
+export async function listTenantAlarmKeys(
+  env: Env,
+  tenantId: string,
+): Promise<Array<{ fingerprint: string; record: AlarmKeyRecord }>> {
+  const keys: Array<{ fingerprint: string; record: AlarmKeyRecord }> = [];
+  for (const fingerprint of await readTenantIndex(env, tenantId)) {
+    const record = await getAlarmKeyRecord(env, fingerprint);
+    if (!record || record.tenant_id !== tenantId) continue;
+    keys.push({ fingerprint, record });
+  }
+  return keys;
 }
 
 /**
