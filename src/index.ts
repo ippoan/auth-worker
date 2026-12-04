@@ -186,6 +186,9 @@ export { GoogleGcpTokenEntrypoint } from "./google-gcp-token-entrypoint";
 // ippoan/rust-alc-api#680 (W6b-b): alc-devices-worker の kiosk 端末の再ペアリングが credential を発行する口 (`pairInternal`)。
 // 共有の秘密を持たない binding だけが呼べるよう別 class。
 export { DevicePairEntrypoint } from "./device-pair-entrypoint";
+// ippoan/alc-vein-worker#53: alc-vein-worker の指静脈の日報が端末の名前 (label) を引く口 (`labelsInternal`)。
+// 共有の秘密を持たない binding (本番だけ) が呼ぶので別 class。返すのは id と label だけ。
+export { DeviceLabelsEntrypoint } from "./device-labels-entrypoint";
 // ippoan/rust-alc-api#680 (W8c-2): alc-notify-worker が alc-redact (Cloud Run) の黒塗りと抽出を呼ぶ口 (`redact` / `extract`)。
 // nuxt-dtako-admin も ETC カード発行明細書の OCR (`extractEtcCard`) で呼ぶ (ohishi-exp/nuxt-dtako-admin#1287)。
 // ID token を作る SA の鍵を notify-worker に配らないため。body が ArrayBuffer なので既存の class と分ける。
