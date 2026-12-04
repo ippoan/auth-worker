@@ -133,6 +133,16 @@ describe("resolveAlcBinding", () => {
     expect(resolveAlcBinding("/api/vein/devices/approval-check", env, "rpc", "GET")).toEqual(target);
     expect(resolveAlcBinding("/api/vein/devices/approval-check", env, "rpc", "POST")).toBeNull();
     expect(resolveAlcBinding("/api/vein/devices/approval-check", env, "internal", "GET")).toBeNull();
+    // 日報は rpc に、見る = GET・テストで送る = POST だけ (Refs ippoan/alc-vein-worker#51)
+    expect(resolveAlcBinding("/api/vein/daily-report", env, "rpc", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/daily-report", env, "rpc", "POST")).toBeNull();
+    expect(resolveAlcBinding("/api/vein/daily-report/send", env, "rpc", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/daily-report/send", env, "rpc", "GET")).toBeNull();
+    for (const path of ["/api/vein/daily-report", "/api/vein/daily-report/send"]) {
+      expect(resolveAlcBinding(path, env, "browser", "POST")).toEqual(target);
+      expect(resolveAlcBinding(path, env, "device", "GET")).toEqual(target);
+      expect(resolveAlcBinding(path, env, "internal", "GET")).toBeNull();
+    }
     // 他の vein の口は rpc に開けない
     expect(resolveAlcBinding("/api/vein/identify", env, "rpc", "POST")).toBeNull();
   });

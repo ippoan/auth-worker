@@ -1204,6 +1204,54 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "vein_daily_report",
+    description:
+      "Build the finger-vein daily report mail of your tenant (the one alc-vein-worker sends every " +
+      "morning at 7:00) for the previous day (Japan time) or for `day` (YYYY-MM-DD, before today), " +
+      "and return its subject and body. Read-only by default: nothing is sent. Only when `send` is " +
+      "true it WRITES: it actually SENDS the mail, with \"[テスト] \" prefixed to the subject, to " +
+      "every recipient of the daily report. Unlike vein_approval_check (counts and IDs only), the " +
+      "body contains the names of the employees matched by verification. Returns the vein worker's " +
+      "JSON as is: `{day, subject, body, recipients}` without `send`, `{day, sent, failed}` with " +
+      "`send: true`. Errors are returned as `{error, status, body}` (`developer_only` 403, `bad_day` " +
+      "400, `no_recipients` 409, `mail_unavailable` 503). Same allowlist gate as issue_dev_token; " +
+      "only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        day: {
+          type: "string",
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+          description: "YYYY-MM-DD (before today); default: the previous day in Japan time",
+        },
+        send: {
+          type: "boolean",
+          description: "true actually sends the mail (subject prefixed with [テスト]) to all recipients (default false)",
+        },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const day = args["day"];
+      if (day !== undefined && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+        throw new DevLoginError(400, "day must be YYYY-MM-DD");
+      }
+      const send = args["send"] === undefined ? false : args["send"];
+      if (typeof send !== "boolean") throw new DevLoginError(400, "send must be a boolean");
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const tenantId = resolved.user.tenant_id;
+      if (send) {
+        const body = JSON.stringify(day === undefined ? {} : { day });
+        return forwardVeinAuthLog(ctx.env, tenantId, "POST", "", body, VEIN_DAILY_REPORT_SEND_PATH);
+      }
+      const search = day === undefined ? "" : `?day=${day}`;
+      return forwardVeinAuthLog(ctx.env, tenantId, "GET", search, undefined, VEIN_DAILY_REPORT_PATH);
+    },
+  },
+  {
     name: "run_cam_clips_auto",
     description:
       "Run the automatic clipping of one site camera of your tenant now (the same job as the hourly " +
@@ -1481,9 +1529,12 @@ async function findTestRecord(
 
 /** `vein_approval_check` が呼ぶ alc-vein-worker の口 (`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
 const VEIN_APPROVAL_CHECK_PATH = "/api/vein/devices/approval-check";
+/** `vein_daily_report` が呼ぶ alc-vein-worker の口 (見る = GET、テストで送る = POST。Refs ippoan/alc-vein-worker#51)。 */
+const VEIN_DAILY_REPORT_PATH = "/api/vein/daily-report";
+const VEIN_DAILY_REPORT_SEND_PATH = "/api/vein/daily-report/send";
 
 /**
- * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` — alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
+ * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` / `vein_daily_report` —alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
  * `path` を省くと認証ログの口 (GET = 一覧、POST = 判定し直し)。
  * 呼び手 (tool) が許可リストを通したテナントで転送し、vein の JSON をそのまま返す。
  */

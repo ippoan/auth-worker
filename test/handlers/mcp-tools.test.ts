@@ -2067,6 +2067,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(names).toContain("vein_auth_shots");
       expect(names).toContain("vein_auth_rejudge");
       expect(names).toContain("vein_approval_check");
+      expect(names).toContain("vein_daily_report");
     });
 
     it("vein_approval_check: GET /api/vein/devices/approval-check を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
@@ -2122,6 +2123,76 @@ describe("POST /mcp/tools — get_device_log", () => {
     it("vein_approval_check: vein の 403 developer_only は {error:backend_error, status, body} で返す", async () => {
       const { env } = veinEnv(() => new Response('{"error":"developer_only"}', { status: 403 }));
       const r = await callDeviceTool(env, {}, { tool: "vein_approval_check" });
+      expect(parsed(r)).toEqual({ error: "backend_error", status: 403, body: '{"error":"developer_only"}' });
+    });
+
+    it("vein_daily_report: GET /api/vein/daily-report?day= を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
+      const payload = { day: "2026-12-03", subject: "指静脈の日報", body: "本文", recipients: ["a@example.com"] };
+      const { env, seen } = veinEnv(okJson(payload));
+      const result = await callDeviceTool(env, { day: "2026-12-03" }, { tool: "vein_daily_report" });
+      expect(result.isError).toBe(false);
+      expect(parsed(result)).toEqual(payload);
+      expect(seen).toHaveLength(1);
+      const u = new URL(seen[0]!.url);
+      expect(u.pathname).toBe("/api/vein/daily-report");
+      expect(u.searchParams.get("day")).toBe("2026-12-03");
+      expect(seen[0]!.method).toBe("GET");
+      expect(seen[0]!.body).toBe("");
+      expect(seen[0]!.headers.get("X-User-Developer")).toBe("1");
+      expect(seen[0]!.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+      expect(seen[0]!.headers.get("Authorization")).toBeNull();
+    });
+
+    it("vein_daily_report: day 省略は query なし (vein の既定 = 前日)、send: false も送らない", async () => {
+      const { env, seen } = veinEnv(okJson({ day: "2026-12-03" }));
+      await callDeviceTool(env, {}, { tool: "vein_daily_report" });
+      await callDeviceTool(env, { send: false }, { tool: "vein_daily_report" });
+      expect(seen).toHaveLength(2);
+      for (const req of seen) {
+        expect(new URL(req.url).pathname).toBe("/api/vein/daily-report");
+        expect(new URL(req.url).search).toBe("");
+        expect(req.method).toBe("GET");
+      }
+    });
+
+    it("vein_daily_report: send: true は POST /api/vein/daily-report/send に day を body で渡す (day 省略は {})", async () => {
+      const payload = { day: "2026-12-02", sent: 2, failed: 0 };
+      const { env, seen } = veinEnv(okJson(payload));
+      const r = await callDeviceTool(env, { day: "2026-12-02", send: true }, { tool: "vein_daily_report" });
+      expect(parsed(r)).toEqual(payload);
+      await callDeviceTool(env, { send: true }, { tool: "vein_daily_report" });
+      expect(seen).toHaveLength(2);
+      for (const req of seen) {
+        const u = new URL(req.url);
+        expect(u.pathname).toBe("/api/vein/daily-report/send");
+        expect(u.search).toBe("");
+        expect(req.method).toBe("POST");
+        expect(req.headers.get("Content-Type")).toBe("application/json");
+        expect(req.headers.get("X-User-Developer")).toBe("1");
+        expect(req.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+      }
+      expect(JSON.parse(seen[0]!.body)).toEqual({ day: "2026-12-02" });
+      expect(JSON.parse(seen[1]!.body)).toEqual({});
+    });
+
+    it("vein_daily_report: 不正な day・send は 400 で拒否し、vein へ届かない", async () => {
+      const { env, seen } = veinEnv(okJson({}));
+      for (const day of ["2026/12/03", "yesterday", "", 20261203]) {
+        const bad = await callDeviceTool(env, { day }, { tool: "vein_daily_report" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("day");
+      }
+      for (const send of ["true", 1, null]) {
+        const bad = await callDeviceTool(env, { send }, { tool: "vein_daily_report" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("send");
+      }
+      expect(seen).toHaveLength(0);
+    });
+
+    it("vein_daily_report: vein の 403 developer_only は {error:backend_error, status, body} で返す", async () => {
+      const { env } = veinEnv(() => new Response('{"error":"developer_only"}', { status: 403 }));
+      const r = await callDeviceTool(env, { send: true }, { tool: "vein_daily_report" });
       expect(parsed(r)).toEqual({ error: "backend_error", status: 403, body: '{"error":"developer_only"}' });
     });
 
@@ -2192,7 +2263,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(parsed(r2)).toMatchObject({ error: "backend_error", status: 200, body: "oops" });
     });
 
-    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check"]) {
+    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check", "vein_daily_report"]) {
       it(`${tool}: allowlist 外の subject は issue_dev_token と同じエラーで拒否 (vein へ届かない)`, async () => {
         const { env, seen } = veinEnv(okJson({}));
         const jwt = await googleUserJwt({ email: "someone-else@example.com" });
