@@ -1236,6 +1236,26 @@ describe("notify の口 → ALC_NOTIFY binding (Refs ippoan/rust-alc-api#747)", 
     }
   });
 
+  it("アルコール検知メールの宛先の口は画面用・管理画面用・端末用 (運行管理者席) が ALC_NOTIFY へ。内部用は null。近い path は拾わない", () => {
+    const { notify, env } = setup();
+    const target = { fetcher: notify, host: "alc-notify" };
+    for (const path of ["/api/notify/alert-mail", `/api/notify/alert-mail/${RID}`, `/api/notify/alert-mail/${RID.toUpperCase()}`]) {
+      for (const proxy of ["browser", "admin", "device"] as const) {
+        expect(resolveAlcBinding(path, env, proxy), `${proxy} ${path}`).toEqual(target);
+      }
+      expect(resolveAlcBinding(path, env, "internal"), path).toBeNull();
+    }
+    for (const near of [
+      "/api/notify/alert-mailx",
+      "/api/notify/alert-mail/",
+      "/api/notify/alert-mail/not-a-uuid",
+      `/api/notify/alert-mail/${RID}/x`,
+      `/api/notify/alert-mail/${RID}x`,
+    ]) {
+      expect(resolveAlcBinding(near, env, "device"), near).toBeNull();
+    }
+  });
+
   it("文書の配信 (pattern) は画面用だけ。管理画面用・内部用・端末用は null", () => {
     const { notify, env } = setup();
     expect(resolveAlcBinding(DISTRIBUTE, env, "browser")).toEqual({ fetcher: notify, host: "alc-notify" });
@@ -1742,17 +1762,18 @@ describe("測定の口 → ALC_MEASUREMENTS binding (Refs ippoan/alc-app#436)", 
     }
   });
 
-  it("alert-test (受信者管理のテスト送信) は画面用と管理画面用が ALC_MEASUREMENTS へ。端末用・内部用は null", () => {
+  it("alert-test (受信者管理のテスト送信) は画面用・管理画面用・端末用 (運行管理者席) が ALC_MEASUREMENTS へ。内部用は null", () => {
     const { measurements, env } = setupMeasurements();
     const target = { fetcher: measurements, host: "alc-measurements" };
     const path = "/api/measurements/alert-test";
     expect(resolveAlcBinding(path, env, "browser")).toEqual(target);
     expect(resolveAlcBinding(path, env, "admin")).toEqual(target);
-    expect(resolveAlcBinding(path, env, "device")).toBeNull();
+    expect(resolveAlcBinding(path, env, "device")).toEqual(target);
     expect(resolveAlcBinding(path, env, "internal")).toBeNull();
     for (const near of ["/api/measurements/alert-test/x", "/api/measurements/alert-testx"]) {
       expect(resolveAlcBinding(near, env, "browser"), near).toBeNull();
       expect(resolveAlcBinding(near, env, "admin"), near).toBeNull();
+      expect(resolveAlcBinding(near, env, "device"), near).toBeNull();
     }
   });
 

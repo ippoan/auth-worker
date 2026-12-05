@@ -557,6 +557,10 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     const fetchMock = okFetch();
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "DELETE", path: "/api/employees/emp-1" },
+      // アルコール検知メールの宛先とテスト送信は運行管理者席の鍵だけ (キオスクには開けない)
+      { method: "GET", path: "/api/notify/alert-mail" },
+      { method: "POST", path: "/api/notify/alert-mail" },
+      { method: "POST", path: "/api/measurements/alert-test" },
       // 社員の作成は開けない (点検用の 1 人だけ専用の口で作る)。点検の口も POST だけ
       { method: "POST", path: "/api/employees" },
       { method: "PUT", path: "/api/employees/inspection" },
@@ -825,6 +829,11 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "GET", path: "/api/timecard/punches/csv" },
     { method: "GET", path: "/api/devices" },
     { method: "GET", path: "/api/devices/pending" },
+    // アルコール検知メールの宛先 (一覧・追加・グループの出し入れ) とテスト送信 (ユーザー決定 2026-12-05)
+    { method: "GET", path: "/api/notify/alert-mail" },
+    { method: "POST", path: "/api/notify/alert-mail" },
+    { method: "PUT", path: `/api/notify/alert-mail/${MID}` },
+    { method: "POST", path: "/api/measurements/alert-test" },
   ];
 
   for (const { method, path } of ALLOWED) {
@@ -891,6 +900,17 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "GET", path: "/api/vein/device-exclusions" },
       { method: "POST", path: "/api/vein/device-exclusions" },
       { method: "DELETE", path: "/api/vein/device-exclusions/ex-1" },
+      // 汎用の宛先・グループの口は開けない (アルコール検知メールの宛先は専用の口だけ)。専用の口も別 method・余りの path は 403
+      { method: "GET", path: "/api/notify/recipients" },
+      { method: "POST", path: "/api/notify/recipients" },
+      { method: "GET", path: "/api/notify/groups" },
+      { method: "POST", path: `/api/notify/groups/${MID}/members` },
+      { method: "DELETE", path: `/api/notify/alert-mail/${MID}` },
+      { method: "PUT", path: "/api/notify/alert-mail" },
+      { method: "PUT", path: "/api/notify/alert-mail/not-a-uuid" },
+      { method: "PUT", path: `/api/notify/alert-mail/${MID}/x` },
+      { method: "GET", path: "/api/measurements/alert-test" },
+      { method: "POST", path: "/api/measurements/bp-report-test" },
     ];
     for (const { method, path } of cases) {
       const res = await handleDeviceDataProxy(
@@ -1829,6 +1849,9 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "DELETE", path: "/api/employees/by-code/1234" },
       { method: "GET", path: "/api/employees/by-code" },
       { method: "GET", path: "/api/employees/by-code/1234/x" },
+      // アルコール検知メールの宛先とテスト送信は運行管理者席の鍵だけ
+      { method: "GET", path: "/api/notify/alert-mail" },
+      { method: "POST", path: "/api/measurements/alert-test" },
       // kiosk が通せる他の口 (測定台には要らない)。
       { method: "GET", path: "/api/employees" },
       { method: "POST", path: "/api/employees/inspection" },
