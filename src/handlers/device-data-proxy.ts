@@ -209,9 +209,15 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 解決の記録 (`PUT …/{id}`) は開けない。車両 (`PUT …/sessions/{id}/vehicle`) は点呼の段と同じ扱い
  * (車検証の読取か入力で、そのセッションの自動車登録番号を決める)。車両番号の候補 (`GET …/sessions/{id}/vehicle-candidates`)
  * はその段でテンキーの数字から候補を引く読み取りの口 (この端末の営業所の車両を先に並べる。`X-Device-Id` を使う)。
+ *
+ * 点検用の社員 (`POST /api/employees/inspection`、body なし): 通常点呼のハンバーガーの「点検」(アルコール検知器の点検) で
+ * 測定の名義にする社員 (社員番号 99999「点検用」) を引き、テナントに居なければ alc-people-worker がその場で作る。
+ * 管理画面の社員の作成 (`POST /api/employees`) は開けないまま — この口で作れるのは社員番号・名前・役割が固定の 1 人だけで、
+ * 端末の送る値では何も決まらない。キオスクの鍵だけ (測定台・運行管理者席には開けない)。
  */
 const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/employees$/ },
+  { method: "POST", pattern: /^\/api\/employees\/inspection$/ },
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/employees\/face-data$/ },
