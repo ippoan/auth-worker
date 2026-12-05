@@ -436,6 +436,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
   // ★ KIOSK_ROUTES の全行を method + path で固定する (表駆動)。
   const ALLOWED: ReadonlyArray<{ method: string; path: string }> = [
     { method: "GET", path: "/api/employees" },
+    // 点検用の社員 (99999「点検用」。居なければ people-worker が作る)
+    { method: "POST", path: "/api/employees/inspection" },
     { method: "POST", path: "/api/employees/lookup" },
     { method: "GET", path: "/api/employees/by-code/E001" },
     { method: "GET", path: "/api/employees/face-data" },
@@ -555,6 +557,10 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     const fetchMock = okFetch();
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "DELETE", path: "/api/employees/emp-1" },
+      // 社員の作成は開けない (点検用の 1 人だけ専用の口で作る)。点検の口も POST だけ
+      { method: "POST", path: "/api/employees" },
+      { method: "PUT", path: "/api/employees/inspection" },
+      { method: "POST", path: "/api/employees/inspection/x" },
       { method: "PUT", path: "/api/tenko/dashboard" },
       { method: "DELETE", path: "/api/tenko/sessions/s-1" },
       { method: "PUT", path: "/api/timecard/cards/card-1" },
@@ -1825,6 +1831,7 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "GET", path: "/api/employees/by-code/1234/x" },
       // kiosk が通せる他の口 (測定台には要らない)。
       { method: "GET", path: "/api/employees" },
+      { method: "POST", path: "/api/employees/inspection" },
       { method: "GET", path: "/api/employees/emp-1" },
       { method: "GET", path: "/api/measurements" },
       { method: "POST", path: "/api/measurements" },
