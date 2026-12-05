@@ -5,6 +5,7 @@ import {
   DEVICE_ROLE,
   DEVICE_ROLE_DTAKO_INGEST,
   DEVICE_ROLE_DTAKO_RELAY,
+  DEVICE_ROLE_CARINS_READER,
   DEVICE_ROLE_KIOSK,
   DEVICE_ROLE_TENKO_MANAGER,
   DEVICE_ROLE_BP_STATION,
@@ -173,6 +174,69 @@ describe("handleDeviceDataProxy (rust-alc-api#434 followup, browser-render-rust 
     const h = (init as RequestInit).headers as Record<string, string>;
     expect(h["Authorization"]).toBeUndefined(); // Cloud Run 用 OIDC は付けない (W9)
     expect(h["X-Tenant-ID"]).toBe(TENANT);
+  });
+});
+
+describe("device-carins-reader role (nginx の ETC 引き継ぎ)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const PLATE = "/api/car-inspections/plate-history";
+
+  async function tokenFor(role: string): Promise<string> {
+    return signTestJwt({ sub: "device-nginx-1", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+  }
+
+  function okFetch() {
+    const fetchMock = vi.fn(async (): Promise<Response> => new Response("ok", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it("GET plate-history を query ごと forward する (tenant は device record 由来で、詐称は上書き)", async () => {
+    const fetchMock = okFetch();
+    const res = await handleDeviceDataProxy(
+      req(`/device-data-proxy${PLATE}?suffix=1234`, {
+        method: "GET",
+        token: await tokenFor(DEVICE_ROLE_CARINS_READER),
+        headers: { "X-Tenant-ID": "99999999-9999-9999-9999-999999999999" },
+      }),
+      env(),
+    );
+    expect(res.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(String(url)).toBe(`https://alc-api.test.example${PLATE}?suffix=1234`);
+    expect((init.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+  });
+
+  it("★ 読み取りの 1 本以外は 403 (車検証の一覧・履歴・登録・照合を開けない)", async () => {
+    const fetchMock = okFetch();
+    for (const [method, p] of [
+      ["GET", "/api/car-inspections/current"],
+      ["GET", "/api/car-inspections/by-car/X/history"],
+      ["POST", "/api/car-inspections/lookup"],
+      ["GET", "/api/files"],
+      ["POST", "/api/files"],
+      ["GET", `${PLATE}/x`],
+    ] as const) {
+      const res = await handleDeviceDataProxy(
+        req(`/device-data-proxy${p}`, { method, token: await tokenFor(DEVICE_ROLE_CARINS_READER) }),
+        env(),
+      );
+      expect(res.status, `${method} ${p}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ ほかの device role は plate-history を叩けない", async () => {
+    const fetchMock = okFetch();
+    for (const role of [DEVICE_ROLE, DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_DTAKO_RELAY, DEVICE_ROLE_KIOSK]) {
+      const res = await handleDeviceDataProxy(
+        req(`/device-data-proxy${PLATE}?suffix=1234`, { method: "GET", token: await tokenFor(role) }),
+        env(),
+      );
+      expect(res.status, role).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

@@ -13,6 +13,7 @@ import {
   setDeviceSiteId,
   normalizeDeviceRole,
   DEVICE_ROLE_DTAKO_RELAY,
+  DEVICE_ROLE_CARINS_READER,
   sha256Hex,
   DEVICE_ROLE,
   DEVICE_ROLE_KIOSK,
@@ -58,6 +59,8 @@ describe("normalizeDeviceRole", () => {
     //   (Refs ohishi-exp/nuxt-dtako-admin#931)。
     expect(normalizeDeviceRole(DEVICE_ROLE_DTAKO_RELAY)).toBe(DEVICE_ROLE_DTAKO_RELAY);
     expect(normalizeDeviceRole(DEVICE_ROLE_DTAKO_RELAY)).not.toBe(DEVICE_ROLE);
+    // 登録を忘れると pairing は通るのに既定 (device-uploader) に倒れ、proxy で 403 になる
+    expect(normalizeDeviceRole(DEVICE_ROLE_CARINS_READER)).toBe(DEVICE_ROLE_CARINS_READER);
     expect(normalizeDeviceRole(DEVICE_ROLE_HUB)).toBe(DEVICE_ROLE_HUB);
     expect(normalizeDeviceRole(DEVICE_ROLE_PRINT)).toBe(DEVICE_ROLE_PRINT);
     expect(normalizeDeviceRole(DEVICE_ROLE_GATEWAY)).toBe(DEVICE_ROLE_GATEWAY);

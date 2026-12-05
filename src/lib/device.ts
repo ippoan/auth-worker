@@ -106,6 +106,21 @@ export const DEVICE_ROLE_DTAKO_INGEST = "device-dtako-ingest";
 export const DEVICE_ROLE_DTAKO_RELAY = "device-dtako-relay";
 
 /**
+ * 旧システム (オンプレの nginx / CakePHP) のサーバーが、車検証のナンバーの移り変わりを
+ * 読むための role (ETC カードを、ナンバー交換の旧車番から新車番へ引き継ぐ etc-check の候補)。
+ *
+ * **既存の role を再利用せず専用にした。** 箱 (オンプレの PHP サーバー) と capability
+ * (車検証のナンバー履歴を読むだけ) の組み合わせを他のどの role とも共有しない
+ * (上の `DEVICE_ROLE_DTAKO_RELAY` の doc と同じ規則)。車検証を書ける `device-uploader`
+ * (`/api/files`) に相乗りすると、nginx の credential でファイルを上げられるようになる。
+ *
+ * 許可 path は `device-data-proxy.ts` の `ROLE_PATH_ALLOWLIST` の 1 本
+ * (`/api/car-inspections/plate-history`。ippoan/alc-carins-worker の口で、返すのは
+ * CarId とナンバー・交付日だけ)。tenant は pairing で確定した device record 由来。
+ */
+export const DEVICE_ROLE_CARINS_READER = "device-carins-reader";
+
+/**
  * cf-flickr-cam-worker (Cloudflare Worker、無人 cron) 用 role。ohishi-logi
  * (Cloud Run、無状態 camera fetcher) の `/cam/*` RPC のみを許可する
  * (Refs ohishi-exp/ohishi-logi#1, ippoan/cf-flickr-cam-worker#1)。
@@ -209,6 +224,7 @@ export const DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE_KIOSK,
   DEVICE_ROLE_DTAKO_INGEST,
   DEVICE_ROLE_DTAKO_RELAY,
+  DEVICE_ROLE_CARINS_READER,
   DEVICE_ROLE_CAM_FLICKR,
   DEVICE_ROLE_HUB,
   DEVICE_ROLE_PRINT,

@@ -40,6 +40,7 @@ import {
   DEVICE_ROLE,
   DEVICE_ROLE_DTAKO_INGEST,
   DEVICE_ROLE_DTAKO_RELAY,
+  DEVICE_ROLE_CARINS_READER,
   DEVICE_ROLE_KIOSK,
   DEVICE_ROLE_TENKO_MANAGER,
   DEVICE_ROLE_BP_STATION,
@@ -71,6 +72,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
   // 載せる) の両方**が通る。**意図的にそうしている** — 読めない履歴に書いても
   // 意味が無く、#931 と #933 は同じ 1 経路で直る。
   [DEVICE_ROLE_DTAKO_RELAY]: new Set(["/api/scraper/history", "/api/dtako/events/etags"]),
+  // 旧システム (オンプレの nginx) が ETC カードの引き継ぎの候補 (ナンバー交換の旧ナンバー) を
+  // 引く読み取りの 1 本 (ippoan/alc-carins-worker の plate-history。`?suffix=` は query なので
+  // pathname の完全一致のまま通る)。method は見ないが、worker 側にこの path の POST は無い (405)。
+  [DEVICE_ROLE_CARINS_READER]: new Set(["/api/car-inspections/plate-history"]),
   // carins (nuxt-pwa-carins) の車検証ファイル upload。ohishi-data の無人 box
   // (ohishi-exp/smb-watch) と、ブラウザからの share_target 経由の人間操作が
   // どちらもこの 1 path に集まる。rust の `require_tenant_header` data 経路
