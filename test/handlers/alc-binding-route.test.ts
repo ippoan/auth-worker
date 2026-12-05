@@ -23,6 +23,7 @@ import {
   DEVICE_ROLE_BP_STATION,
   DEVICE_ROLE_DTAKO_INGEST,
   DEVICE_ROLE_DTAKO_RELAY,
+  DEVICE_ROLE_CARINS_READER,
   DEVICE_ROLE_KIOSK,
   DEVICE_ROLE_TENKO_MANAGER,
 } from "../../src/lib/device";
@@ -2058,6 +2059,7 @@ describe("車検証・車両整備の口 → ALC_CARINS binding (Refs ippoan/rus
     "/api/car-inspections/expired",
     "/api/car-inspections/vehicle-categories",
     "/api/car-inspections/by-car/CARID000000001/history",
+    "/api/car-inspections/plate-history",
     "/api/car-inspections/lookup",
   ];
   /** worker に無い (rust にだけ在る) 下位の口と、近い名前は Cloud Run に残る */
@@ -2121,6 +2123,26 @@ describe("車検証・車両整備の口 → ALC_CARINS binding (Refs ippoan/rus
     const h = init!.headers as Record<string, string>;
     expect(h["X-Tenant-ID"]).toBeTruthy();
     expect(Object.keys(h).map((k) => k.toLowerCase())).not.toContain("authorization");
+    expect(cloudRun).not.toHaveBeenCalled();
+  });
+
+  it("device-data-proxy の nginx の鍵のナンバー履歴は binding に届く (query もそのまま)", async () => {
+    const { carins, cloudRun, env } = setupCarins();
+    const token = await signTestJwt(
+      { sub: "device-nginx-1", tenant_id: TENANT, role: DEVICE_ROLE_CARINS_READER },
+      TEST_JWT_SECRET,
+    );
+    const res = await handleDeviceDataProxy(
+      new Request("https://auth.test.example/device-data-proxy/api/car-inspections/plate-history?suffix=1234", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env,
+    );
+    expect(await res.text()).toBe("from-binding");
+    const [url, init] = carins.fetch.mock.calls[0]!;
+    expect(url).toBe("https://alc-carins/api/car-inspections/plate-history?suffix=1234");
+    expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
     expect(cloudRun).not.toHaveBeenCalled();
   });
 
