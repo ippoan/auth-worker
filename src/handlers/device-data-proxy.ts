@@ -377,6 +377,14 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * 除外はしていない — 転送先は同じ予定リソースで、rust 側は `batch` に POST しか
  * 生やしていないので 405 になるだけ。許可の範囲は広がらない。
  */
+/*
+ * アルコール検知メールの宛先 (alc-app の運行管理者の画面の「アルコール検知メールの宛先」): メールのある宛先の一覧 (`GET /api/notify/alert-mail`)・
+ * メールの宛先の追加 (`POST`)・グループ「アルコール検知」への出し入れ (`PUT /api/notify/alert-mail/{uuid}`) と、テスト送信
+ * (`POST /api/measurements/alert-test`) を運行管理者席の鍵に開ける (ユーザー決定 2026-12-05)。見えるのはメールのある宛先の名前とメール、
+ * 書けるのはメールの宛先の追加とこのグループの出し入れだけ。**汎用の宛先・グループの口 (`/api/notify/recipients`・`/api/notify/groups`) は
+ * 開けない** (LINE の ID・電話番号や他のグループに届かない)。キオスク・測定台の鍵には開けない。口の実体は ippoan/alc-notify-worker、
+ * テスト送信の席の鍵の判定は ippoan/alc-measurements-worker。
+ */
 const UUID_SEGMENT = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/tenko\/schedules$/ },
@@ -427,6 +435,11 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
+  // アルコール検知メールの宛先 (運行管理者の画面。上の doc の「アルコール検知メールの宛先」)
+  { method: "GET", pattern: /^\/api\/notify\/alert-mail$/ },
+  { method: "POST", pattern: /^\/api\/notify\/alert-mail$/ },
+  { method: "PUT", pattern: new RegExp(`^/api/notify/alert-mail/${UUID_SEGMENT}$`) },
+  { method: "POST", pattern: /^\/api\/measurements\/alert-test$/ },
   // 運行管理者のダッシュボードの読み取り専用の画面 (オーナー決定 2026-10-31。上の doc)
   { method: "GET", pattern: /^\/api\/tenko\/dashboard$/ },
   { method: "GET", pattern: new RegExp(`^/api/measurements/${UUID_SEGMENT}$`) },

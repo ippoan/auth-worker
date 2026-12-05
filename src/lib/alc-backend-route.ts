@@ -262,6 +262,17 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/notify/test-distribute", binding: "ALC_NOTIFY", host: "alc-notify", proxies: ["browser", "admin"] },
   // 宛先の画面の社員の選択肢 (宛先と社員の結び付け、Refs ippoan/alc-app#436)。alc-notify-worker v0.1.5 から
   { match: "exact", path: "/api/notify/employees", binding: "ALC_NOTIFY", host: "alc-notify", proxies: ["browser", "admin"] },
+  // アルコール検知メールの宛先 (alc-app のシステム管理者・運行管理者の画面)。メールのある宛先の一覧・メールの宛先の追加と、
+  // グループ「アルコール検知」への出し入れだけの口 (汎用の宛先・グループの口は端末に開けない)。運行管理者席の鍵 (device) でも引く
+  // (device-data-proxy の TENKO_MANAGER_ROUTES)。口の実体は ippoan/alc-notify-worker
+  { match: "exact", path: "/api/notify/alert-mail", binding: "ALC_NOTIFY", host: "alc-notify", proxies: ["browser", "admin", "device"] },
+  {
+    match: "pattern",
+    pattern: /^\/api\/notify\/alert-mail\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    binding: "ALC_NOTIFY",
+    host: "alc-notify",
+    proxies: ["browser", "admin", "device"],
+  },
   // 文書とメールの閲覧 (W8c-1) と文書の書きの口 (W8c-2)。画面用だけ。行ごとに method を絞る (表は最初に当たった行で決まる)。
   // /api/notify/ingest は載せない (上の注)
   {
@@ -339,7 +350,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/measurements/start", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "device"] },
   // 測定台の血圧の回数の問い合わせ (静脈認証が通った直後に画面が問う。数え方は保存の 422 と同じ。Refs ippoan/alc-app#676)
   { match: "exact", path: "/api/measurements/bp-count", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "device"] },
-  { match: "exact", path: "/api/measurements/alert-test", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "admin"] },
+  // アルコール検知メールのテスト送信。運行管理者席の鍵 (device) でも引く (alc-app の運行管理者の画面。判定は alc-measurements-worker が
+  // admin か X-Device-Role: device-tenko-manager で行う。端末側は device-data-proxy の TENKO_MANAGER_ROUTES だけが通す)
+  { match: "exact", path: "/api/measurements/alert-test", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "admin", "device"] },
   // 血圧の日報のテスト送信 (admin だけ。判定は alc-measurements-worker が X-User-Role で行う。alert-test と同じ経路。Refs ippoan/alc-app#436)
   { match: "exact", path: "/api/measurements/bp-report-test", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "admin"] },
   // 血圧の通知の設定 (社員 ↔ LINE WORKS、本人への通知・日報の受け取り。既存の通知の宛先とは別管理、Refs ippoan/alc-app#436)。
