@@ -449,6 +449,7 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "PUT", path: "/api/vein/templates/emp-1/module/devices" },
     // 照合が通った後の 1 本で一番古い 1 本を入れ替える。
     { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate" },
+    { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check" },
     // 本人が決まった照合のあとの 1:1 の確かめ (Refs ippoan/alc-app-s3#352)。
     { method: "POST", path: "/api/vein/verify-shot" },
     { method: "GET", path: "/api/vein/module-templates" },
@@ -612,6 +613,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "PUT", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "GET", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate/extra" },
+      { method: "GET", path: "/api/vein/templates/emp-1/module/devices/study-check" },
+      { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check/extra" },
       { method: "GET", path: "/api/vein/verify-shot" },
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
@@ -798,6 +801,7 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/vein/templates/emp-1/module/devices" },
     // 照合が通った後の 1 本で一番古い 1 本を入れ替える。
     { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate" },
+    { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check" },
     // 本人が決まった照合のあとの 1:1 の確かめ (Refs ippoan/alc-app-s3#352)。
     { method: "POST", path: "/api/vein/verify-shot" },
     // 席の画面の「指静脈の登録」(承認待ちとして預ける) と、NFC で乗務員を決める口 (オーナー決定 2026-11-06)
@@ -883,6 +887,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "PUT", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "GET", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate/extra" },
+      { method: "GET", path: "/api/vein/templates/emp-1/module/devices/study-check" },
+      { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check/extra" },
       { method: "GET", path: "/api/vein/verify-shot" },
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
@@ -1800,6 +1806,7 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
     { method: "PUT", path: "/api/vein/templates/emp-1/module/devices" },
     // 照合が通った後の 1 本で一番古い 1 本を入れ替える。
     { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate" },
+    { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check" },
     // 本人が決まった照合のあとの 1:1 の確かめ (Refs ippoan/alc-app-s3#352)。
     { method: "POST", path: "/api/vein/verify-shot" },
     { method: "GET", path: "/api/vein/module-templates" },
@@ -1887,6 +1894,8 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "PUT", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "GET", path: "/api/vein/templates/emp-1/module/devices/rotate" },
       { method: "POST", path: "/api/vein/templates/emp-1/module/devices/rotate/extra" },
+      { method: "GET", path: "/api/vein/templates/emp-1/module/devices/study-check" },
+      { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check/extra" },
       { method: "GET", path: "/api/vein/verify-shot" },
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
