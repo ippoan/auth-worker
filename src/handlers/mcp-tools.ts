@@ -28,6 +28,11 @@
  *   - `mcp.read`  → `github_get_*`, `github_list_*` のみ
  *   - `mcp.write` → 加えて `github_create_*` も
  *   - `ota_device` (登録済みデバイスへ公式 firmware の OTA、issue #535) も `mcp.write`
+ *   - `list_firmware_devices` (キオスクが報告した機体 = Vein Station / CoreS3 の版・更新の状態の一覧に
+ *     登録簿のラベルを合わせる。alc-app の /api/firmware/devices と同じ項目) は `mcp.read` + dev-login allowlist
+ *   - `serial_ota_device` (Vein Station / CoreS3 の 1 台へシリアル OTA の合図。target は最後の報告の kind から
+ *     引き、ota-status が取れなければ送らない。alc-app の /api/firmware/update と同じ) は `mcp.write` +
+ *     dev-login allowlist
  *   - `lineworks_get` (LINE WORKS API への read-only GET、掲示板/ユーザー配下のみ。
  *     #540 の掲示板既読の調査用) も `mcp.write` + dev-login allowlist
  *   - `run_cam_clips_auto` (拠点カメラ 1 台の自動切り出しを今すぐ回す。dev token は画面用の proxy で
@@ -49,8 +54,20 @@ import {
 import { worksApiGet } from "../lib/lineworks-bot-api";
 import { getBotAccess, pickLineworksBotConfigId } from "../lib/lineworks-bot-creds";
 import { LINEWORKS_GET_BODY_MAX, resolveLineworksGetTarget } from "../lib/lineworks-get-path";
-import { getCommandResult, managedDeviceKind, sendDeviceCommand, sendKioskCommand } from "./device-setup";
-import { DEVICE_ROLE_HUB, DEVICE_ROLE_PRINT, DEVICE_ROLE_TIMECARD } from "../lib/device";
+import {
+  getCommandResult,
+  getOtaStatus,
+  managedDeviceKind,
+  sendDeviceCommand,
+  sendKioskCommand,
+  sendSerialOta,
+} from "./device-setup";
+import {
+  DEVICE_ROLE_HUB,
+  DEVICE_ROLE_PRINT,
+  DEVICE_ROLE_TIMECARD,
+  listDeviceRecordsByTenant,
+} from "../lib/device";
 import { forwardAlcTenantRequest } from "../lib/alc-tenant-forward";
 import { decryptWithKey } from "../lib/mcp-crypto";
 import { resolveMcpJwtSecret, verifyMcpJwt, type McpJwtPayload } from "../lib/mcp-jwt";
@@ -126,6 +143,19 @@ const OTA_DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE_PRINT,
   DEVICE_ROLE_TIMECARD,
 ]);
+
+/**
+ * キオスクが報告した機体の `kind` → シリアル OTA の合図の target (Refs ippoan/alc-app-s3#352)。
+ * alc-app `web/server/utils/firmware-relay.ts` の `FIRMWARE_KIND_TARGETS` の写し。
+ * target は呼び手から受け取らない (最後の報告の kind から引く)。
+ */
+const FIRMWARE_KIND_TARGETS: Readonly<Record<string, string>> = {
+  cores3: "cores3",
+  timecard: "timecard-station",
+};
+
+/** 機体の id の形 (recorder の検査と同じ: 英数字 `-` `_` の 1〜64 文字)。 */
+const FIRMWARE_DEVICE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -1012,6 +1042,93 @@ const TOOLS: ToolDef[] = [
         last,
         timed_out: phase !== "ok" && phase !== "error",
       };
+    },
+  },
+  {
+    name: "list_firmware_devices",
+    description:
+      "List the devices whose firmware the kiosks of your tenant reported (Vein Station = kind `timecard`, " +
+      "CoreS3 = kind `cores3`, connected to a kiosk over USB): the same rows as the admin firmware page " +
+      "(recorder ota-status) with `label` from the device registry added (null when unknown). Use the " +
+      "`device_id` with serial_ota_device. No biometric data or keys. Same allowlist gate as issue_dev_token.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    requiredScope: "mcp.read",
+    requiresGithubToken: false,
+    call: async (_args, ctx) => {
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const tenantId = resolved.user.tenant_id;
+
+      const status = await getOtaStatus(ctx.env, tenantId);
+      if ("error" in status) return status;
+      // ラベルは飾り: 登録簿が読めなくても一覧は出す (alc-app の loadDeviceLabels と同じ)。
+      let labels: Map<string, string> | null = null;
+      try {
+        const records = await listDeviceRecordsByTenant(ctx.env, tenantId);
+        labels = new Map(records.map((r) => [r.device_id, r.label]));
+      } catch {
+        labels = null;
+      }
+      return {
+        devices: status.devices.map((d) => ({
+          ...d,
+          label: labels?.get(d["device_id"] as string) ?? null,
+        })),
+      };
+    },
+  },
+  {
+    name: "serial_ota_device",
+    description:
+      "Update the firmware of one kiosk-attached device (Vein Station / CoreS3) of your tenant to the latest " +
+      "official build, the same as the 「更新する」 button of the admin firmware page. The target is picked " +
+      "server-side from the device's last report (`timecard` → `timecard-station`, `cores3` → `cores3`); no " +
+      "URL or version input. Unlike kiosk_command firmware_update: 宛先は端末の id。開発用の遠隔操作のオン/オフに" +
+      "依らず、その端末が繋がっているキオスクが空いたときに更新する. Does not wait (an update takes minutes): " +
+      "returns `{device_id, target, sent, device}` (`sent` = kiosks that got the signal, `device` = its " +
+      "ota-status row before the update) — check progress later with list_firmware_devices. Errors are " +
+      "returned as `{error}`: `no_report` (no kiosk reported this device), `unknown_kind` (not an updatable " +
+      "kind), `recorder_unavailable` / `recorder_error` / `invalid_response` (status could not be read, so " +
+      "nothing was sent). Same allowlist gate as issue_dev_token.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        device_id: {
+          type: "string",
+          pattern: "^[A-Za-z0-9_-]{1,64}$",
+          description: "Device id from list_firmware_devices (e.g. alarm-0123456789abcdef)",
+        },
+      },
+      required: ["device_id"],
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      // recorder は device_id 無しの合図を全キオスクへ出すので、形を確かめてから送る。
+      const deviceId = asString(args["device_id"]);
+      if (!deviceId || !FIRMWARE_DEVICE_ID_RE.test(deviceId)) {
+        throw new DevLoginError(400, "device_id must match ^[A-Za-z0-9_-]{1,64}$");
+      }
+
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const tenantId = resolved.user.tenant_id;
+
+      // fail-closed: 状態が読めなければ target を決められないので送らない。
+      const status = await getOtaStatus(ctx.env, tenantId);
+      if ("error" in status) return { device_id: deviceId, ...status };
+      const row = status.devices.find((d) => d["device_id"] === deviceId);
+      if (!row) return { device_id: deviceId, error: "no_report" };
+      const kind = row["kind"];
+      if (typeof kind !== "string" || !Object.hasOwn(FIRMWARE_KIND_TARGETS, kind)) {
+        return { device_id: deviceId, error: "unknown_kind", device: row };
+      }
+      const target = FIRMWARE_KIND_TARGETS[kind]!;
+
+      const sent = await sendSerialOta(ctx.env, tenantId, target, deviceId);
+      if ("error" in sent) return { device_id: deviceId, target, ...sent };
+      return { device_id: deviceId, target, sent: sent.sent, device: row };
     },
   },
   {
