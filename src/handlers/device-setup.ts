@@ -651,6 +651,66 @@ export async function sendKioskCommand(
   return { id: data.id ?? "", sent: data.sent ?? 0 };
 }
 
+/**
+ * `getOtaStatus` の結果。`devices` はキオスクが報告した機体の行 (recorder の形のまま。
+ * object でない要素は落とす)。取れない・形が違うは `error` (呼び手は fail-closed に倒す)。
+ */
+export type OtaStatusResult =
+  | { devices: Array<Record<string, unknown>> }
+  | { error: "recorder_unavailable" }
+  | { error: "recorder_error"; status: number }
+  | { error: "invalid_response" };
+
+/**
+ * recorder `GET /tenants/:t/ota-status` — キオスクが報告した機体 (Vein Station / CoreS3) の
+ * 版・更新の状態の一覧を 1 回取る (Refs ippoan/alc-app#403)。
+ */
+export async function getOtaStatus(env: Env, tenantId: string): Promise<OtaStatusResult> {
+  const res = await recorderFetch(env, `/tenants/${encodeURIComponent(tenantId)}/ota-status`, {
+    method: "GET",
+  });
+  if (!res) return { error: "recorder_unavailable" };
+  if (res.status !== 200) return { error: "recorder_error", status: res.status };
+  const data = (await res.json().catch(() => null)) as { devices?: unknown } | null;
+  const devices = data?.devices;
+  if (!Array.isArray(devices)) return { error: "invalid_response" };
+  return {
+    devices: devices.filter(
+      (d): d is Record<string, unknown> => !!d && typeof d === "object" && !Array.isArray(d),
+    ),
+  };
+}
+
+/** `sendSerialOta` の結果。`sent` は合図を受け取ったキオスク (と席) の数。 */
+export type SendSerialOtaResult =
+  | { sent: number }
+  | { error: "recorder_unavailable" }
+  | { error: "recorder_error"; status: number };
+
+/**
+ * recorder `POST /tenants/:t/serial-ota` — キオスクへシリアル OTA の合図を出す
+ * (Refs ippoan/alc-app-s3#279)。
+ *
+ * **`deviceId` を省くと合図は端末の指定なしでテナントの全キオスクへ出る** (recorder は
+ * device_id 無しを弾かない)。省くのは管理画面の一斉ボタン (`handleDeviceSetupSerialOta`) だけ。
+ */
+export async function sendSerialOta(
+  env: Env,
+  tenantId: string,
+  target: string,
+  deviceId?: string,
+): Promise<SendSerialOtaResult> {
+  const res = await recorderFetch(env, `/tenants/${encodeURIComponent(tenantId)}/serial-ota`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(deviceId === undefined ? { target } : { target, device_id: deviceId }),
+  });
+  if (!res) return { error: "recorder_unavailable" };
+  if (!res.ok) return { error: "recorder_error", status: res.status };
+  const data = (await res.json()) as { sent?: number };
+  return { sent: data.sent ?? 0 };
+}
+
 /** `getCommandResult` の結果。`pending` は「まだデバイスが結果を push していない」。 */
 export type CommandResult =
   | { kind: "ok"; payload: unknown }
@@ -715,19 +775,11 @@ export async function handleDeviceSetupSerialOta(request: Request, env: Env): Pr
   const pre = await adminRequest(request, env);
   if (pre instanceof Response) return pre;
   if (isReadOnlyToken(pre.session)) return readOnlyTokenForbidden();
-  const res = await recorderFetch(
-    env,
-    `/tenants/${encodeURIComponent(pre.session.tenantId)}/serial-ota`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target: "timecard-station" }),
-    },
-  );
-  if (!res) return jsonNoStore({ error: "recorder_unconfigured" }, 503);
-  if (!res.ok) return jsonNoStore({ error: `recorder_${res.status}` }, 502);
-  const data = (await res.json()) as { sent?: number };
-  return jsonNoStore({ sent: data.sent ?? 0 });
+  const sent = await sendSerialOta(env, pre.session.tenantId, "timecard-station");
+  if (!("error" in sent)) return jsonNoStore({ sent: sent.sent });
+  return sent.error === "recorder_unavailable"
+    ? jsonNoStore({ error: "recorder_unconfigured" }, 503)
+    : jsonNoStore({ error: `recorder_${sent.status}` }, 502);
 }
 
 /**

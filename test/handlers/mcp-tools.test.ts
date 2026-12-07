@@ -1888,6 +1888,248 @@ describe("POST /mcp/tools — get_device_log", () => {
     });
   });
 
+  describe("list_firmware_devices / serial_ota_device (Vein Station のファーム更新)", () => {
+    const STATION_ID = "alarm-0123456789abcdef";
+    const STATUS_ROWS = [
+      { device_id: STATION_ID, kind: "timecard", version: "1.2.3" },
+      { device_id: DEVICE_ID, kind: "cores3", version: "0.9.0" },
+      { device_id: "alarm-fedcba9876543210", kind: "printer" },
+      { device_id: "alarm-1111111111111111" },
+      null,
+      "junk",
+      [1],
+    ];
+
+    /** ota-status の GET には `status` を、serial-ota の POST には `post` を返す recorder。 */
+    function fwRecorder(
+      status: () => Response = () => new Response(JSON.stringify({ devices: STATUS_ROWS }), { status: 200 }),
+      post: () => Response = () => new Response(JSON.stringify({ sent: 2 }), { status: 200 }),
+    ) {
+      return mockRecorder((req) => {
+        if (req.method === "GET" && req.url.endsWith(`/tenants/${TENANT_ID}/ota-status`)) return status();
+        if (req.method === "POST" && req.url.endsWith(`/tenants/${TENANT_ID}/serial-ota`)) return post();
+        return new Response("unexpected", { status: 500 });
+      });
+    }
+
+    async function call(
+      env: Env,
+      name: string,
+      args: Record<string, unknown>,
+      jwtOpts: { scope?: string; email?: string } = {},
+    ): Promise<Record<string, unknown>> {
+      const jwt = await googleUserJwt(jwtOpts);
+      const res = await handleMcpTools(
+        await authedReq(jwt, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+        env,
+      );
+      return (await res.json()) as Record<string, unknown>;
+    }
+    function resultOf(body: Record<string, unknown>): { isError: boolean; content: Array<{ text: string }> } {
+      return body["result"] as { isError: boolean; content: Array<{ text: string }> };
+    }
+
+    it("tools/list: mcp.read には list だけ、mcp.write には両方が出る", async () => {
+      const { env } = envWithKv();
+      const names = async (scope?: string) => {
+        const jwt = await googleUserJwt(scope ? { scope } : {});
+        const res = await handleMcpTools(
+          await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+          env,
+        );
+        const body = (await res.json()) as {
+          result: { tools: Array<{ name: string; inputSchema: { required?: string[] } }> };
+        };
+        return body.result.tools;
+      };
+      const all = await names();
+      expect(all.map((t) => t.name)).toEqual(
+        expect.arrayContaining(["list_firmware_devices", "serial_ota_device"]),
+      );
+      expect(all.find((t) => t.name === "serial_ota_device")!.inputSchema.required).toEqual(["device_id"]);
+      const readOnly = (await names("mcp.read")).map((t) => t.name);
+      expect(readOnly).toContain("list_firmware_devices");
+      expect(readOnly).not.toContain("serial_ota_device");
+    });
+
+    it("list: ota-status の行に登録簿のラベルを足す (無い端末は null、object でない要素は落とす)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const r = resultOf(await call(env, "list_firmware_devices", {}, { scope: "mcp.read" }));
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual({
+        devices: [
+          { device_id: STATION_ID, kind: "timecard", version: "1.2.3", label: null },
+          { device_id: DEVICE_ID, kind: "cores3", version: "0.9.0", label: "example-hub" },
+          { device_id: "alarm-fedcba9876543210", kind: "printer", label: null },
+          { device_id: "alarm-1111111111111111", label: null },
+        ],
+      });
+      expect(rec.calls).toHaveLength(1);
+      expect(rec.calls[0]!.method).toBe("GET");
+    });
+
+    it("list: 登録簿が読めなくても一覧は出す (label は全部 null)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      (env.AUTH_CONFIG as unknown as { list: () => never }).list = () => {
+        throw new Error("kv down");
+      };
+      const out = parsed(resultOf(await call(env, "list_firmware_devices", {})));
+      const devices = out["devices"] as Array<Record<string, unknown>>;
+      expect(devices).toHaveLength(4);
+      expect(devices.every((d) => d["label"] === null)).toBe(true);
+    });
+
+    it("list: ota-status が取れない・形が違うは error を返す", async () => {
+      const failing = logEnv(fwRecorder(() => new Response("x", { status: 503 })).fetcher);
+      expect(parsed(resultOf(await call(failing, "list_firmware_devices", {})))).toEqual({
+        error: "recorder_error",
+        status: 503,
+      });
+      const broken = logEnv(fwRecorder(() => new Response("not json", { status: 200 })).fetcher);
+      expect(parsed(resultOf(await call(broken, "list_firmware_devices", {})))).toEqual({
+        error: "invalid_response",
+      });
+      const noBinding = logEnv(undefined);
+      expect(parsed(resultOf(await call(noBinding, "list_firmware_devices", {})))).toEqual({
+        error: "recorder_unavailable",
+      });
+    });
+
+    it("list: allowlist 外は拒否 (recorder へ届かない)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const r = resultOf(await call(env, "list_firmware_devices", {}, { email: "someone-else@example.com" }));
+      expect(r.isError).toBe(true);
+      expect(r.content[0]!.text).toContain("not_in_allowlist");
+      expect(rec.calls).toHaveLength(0);
+    });
+
+    it("serial: timecard は timecard-station で、device_id 付きで送り、その端末の行を返す", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const r = resultOf(await call(env, "serial_ota_device", { device_id: STATION_ID }));
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual({
+        device_id: STATION_ID,
+        target: "timecard-station",
+        sent: 2,
+        device: { device_id: STATION_ID, kind: "timecard", version: "1.2.3" },
+      });
+      expect(rec.calls.map((c) => c.method)).toEqual(["GET", "POST"]);
+      expect(JSON.parse(rec.calls[1]!.body)).toEqual({ target: "timecard-station", device_id: STATION_ID });
+    });
+
+    it("serial: cores3 は cores3 で送る / recorder が sent を返さなければ 0", async () => {
+      const rec = fwRecorder(undefined, () => new Response("{}", { status: 200 }));
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: DEVICE_ID })));
+      expect(out).toMatchObject({ device_id: DEVICE_ID, target: "cores3", sent: 0 });
+      expect(JSON.parse(rec.calls[1]!.body)).toEqual({ target: "cores3", device_id: DEVICE_ID });
+    });
+
+    it("serial: mcp.read だけのセッションは拒否 (recorder へ届かない)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const body = await call(env, "serial_ota_device", { device_id: STATION_ID }, { scope: "mcp.read" });
+      const err = body["error"] as { code: number; message: string };
+      expect(err.code).toBe(-32000);
+      expect(err.message).toContain("mcp.write required");
+      expect(rec.calls).toHaveLength(0);
+    });
+
+    it("serial: allowlist 外は拒否 (recorder へ届かない)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const r = resultOf(
+        await call(env, "serial_ota_device", { device_id: STATION_ID }, { email: "someone-else@example.com" }),
+      );
+      expect(r.isError).toBe(true);
+      expect(r.content[0]!.text).toContain("not_in_allowlist");
+      expect(rec.calls).toHaveLength(0);
+    });
+
+    it.each([
+      ["欠落", {}],
+      ["空文字", { device_id: "" }],
+      ["形違い (スラッシュ)", { device_id: "alarm-0123/../x" }],
+      ["長すぎる", { device_id: "a".repeat(65) }],
+      ["文字列でない", { device_id: 12 }],
+    ])("serial: device_id %s は送らずに拒否", async (_label, args) => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const r = resultOf(await call(env, "serial_ota_device", args));
+      expect(r.isError).toBe(true);
+      expect(r.content[0]!.text).toContain("device_id");
+      expect(rec.calls).toHaveLength(0);
+    });
+
+    it("serial: 報告の無い端末は no_report (送らない)", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: "alarm-9999999999999999" })));
+      expect(out).toEqual({ device_id: "alarm-9999999999999999", error: "no_report" });
+      expect(rec.calls.map((c) => c.method)).toEqual(["GET"]);
+    });
+
+    it.each([
+      ["知らない kind", "alarm-fedcba9876543210"],
+      ["kind が無い", "alarm-1111111111111111"],
+    ])("serial: %s は unknown_kind (送らない)", async (_label, id) => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: id })));
+      expect(out).toMatchObject({ device_id: id, error: "unknown_kind" });
+      expect(rec.calls.map((c) => c.method)).toEqual(["GET"]);
+    });
+
+    it("serial: kind がプロトタイプの名前でも unknown_kind", async () => {
+      const rec = fwRecorder(
+        () => new Response(JSON.stringify({ devices: [{ device_id: STATION_ID, kind: "toString" }] }), { status: 200 }),
+      );
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: STATION_ID })));
+      expect(out).toMatchObject({ error: "unknown_kind" });
+      expect(rec.calls.map((c) => c.method)).toEqual(["GET"]);
+    });
+
+    it.each([
+      ["200 以外", () => new Response("x", { status: 500 }), { error: "recorder_error", status: 500 }],
+      ["JSON でない", () => new Response("<html>", { status: 200 }), { error: "invalid_response" }],
+      ["devices が配列でない", () => new Response(JSON.stringify({ devices: {} }), { status: 200 }), { error: "invalid_response" }],
+    ])("serial: ota-status が %s なら送らない (fail-closed)", async (_label, status, expected) => {
+      const rec = fwRecorder(status);
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: STATION_ID })));
+      expect(out).toEqual({ device_id: STATION_ID, ...expected });
+      expect(rec.calls.map((c) => c.method)).toEqual(["GET"]);
+    });
+
+    it("serial: recorder binding が無ければ recorder_unavailable (送らない)", async () => {
+      const env = logEnv(undefined);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: STATION_ID })));
+      expect(out).toEqual({ device_id: STATION_ID, error: "recorder_unavailable" });
+    });
+
+    it("serial: serial-ota の POST が失敗したら recorder_error を返す", async () => {
+      const rec = fwRecorder(undefined, () => new Response("x", { status: 502 }));
+      const env = logEnv(rec.fetcher);
+      const out = parsed(resultOf(await call(env, "serial_ota_device", { device_id: STATION_ID })));
+      expect(out).toEqual({
+        device_id: STATION_ID,
+        target: "timecard-station",
+        error: "recorder_error",
+        status: 502,
+      });
+    });
+  });
+
   describe("create_test_record", () => {
     /** 機体の答え 500ms × 16 + 行の待ち 1.5 秒 × 10 を越えるぶん進める。 */
     const TR = { tool: "create_test_record", stepMs: 500, steps: 80 };
