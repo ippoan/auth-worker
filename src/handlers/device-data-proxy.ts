@@ -173,6 +173,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * `GET /api/vein/module-templates` で既に読める範囲。新しい種類の到達面ではない。
  * 測定台と運行管理者席の鍵にも同じ 1 本を開ける。
  *
+ * 枠の覚えの照らし合わせ (`POST /api/vein/templates/{employee_id}/module/devices/study-check`、Refs ippoan/alc-app#817):
+ * 端末のモジュールの id の枠に覚えさせた各件が、持ち主の指か・他の誰と合うかを返す。書き換えない
+ * (遠隔命令 `vein_study_check` が呼ぶ)。読むのはその端末へ配っている記録の範囲で、rotate と同じ端末に開ける。
+ *
  * 指静脈の認証ログ (`POST /api/vein/auth-shots` と `GET /api/vein/auth-log/enabled`、Refs ippoan/alc-app-s3#352):
  * 照合の後に裏で、その場の撮影と認証の状態を alc-vein-worker へ預ける口。撮影は生体データなので、
  * **検証用テナントだけ** (AUTH_CONFIG KV `vein_auth_log_tenants` の一覧に鍵のテナントが載っているときだけ)
@@ -227,6 +231,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
+  { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
@@ -315,7 +320,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * どちらも `KIOSK_ROUTES` に同じ正規表現で在る口 (tenant の承認済みの生体記録を端末へ) で、新しい種類の
  * 到達面ではない。開くのは読み取りの GET 2 本と、席の機体で撮った記録の追加
  * (`PUT /api/vein/templates/{employee_id}/module/devices`)・照合が通った後の入れ替え
- * (`POST …/module/devices/rotate`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
+ * (`POST …/module/devices/rotate`)・枠の覚えの照らし合わせ (`POST …/module/devices/study-check`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
  * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`) だけ (両端固定)。
  * 照合 (`POST /api/vein/identify`) は開けない。
  *
@@ -432,6 +437,7 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
+  { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
@@ -567,6 +573,7 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
+  { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },

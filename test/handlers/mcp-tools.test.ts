@@ -1545,6 +1545,18 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op: "vein_add_finger", args });
     });
 
+    it("vein_study_check を送れる (id の枠の覚えを照らす。書き換えない)", async () => {
+      const { fetcher, calls } = mockRecorder(() => new Response(JSON.stringify({ id: "k-study", sent: 1 }), { status: 202 }));
+      const args = { id: 3 };
+      expect(parsed(await kiosk(logEnv(fetcher), { device_id: KIOSK, op: "vein_study_check", args, wait_ms: 0 }))).toEqual({
+        id: "k-study",
+        device_id: KIOSK,
+        timed_out: true,
+        last: null,
+      });
+      expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op: "vein_study_check", args });
+    });
+
     it("log_upload を送れる (溜めた行を今すぐ R2 へ上げさせる)", async () => {
       const { fetcher, calls } = mockRecorder(() => new Response(JSON.stringify({ id: "k-log", sent: 1 }), { status: 202 }));
       expect(parsed(await kiosk(logEnv(fetcher), { device_id: KIOSK, op: "log_upload", wait_ms: 0 }))).toEqual({
