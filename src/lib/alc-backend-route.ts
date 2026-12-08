@@ -43,6 +43,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * `/api/recalculate-pending` は「要再計算」の印が付いた 乗務員 × 月 をまとめて計算し直す口 (完全一致)。画面のアップロード後と、取り込みの一区切りの relay (内部用) の両方から呼ぶ。
  * `/api/leave/` は勤怠申請 (休暇・遅刻などの申請) の管理 API (prefix)。管理画面からだけ呼ぶので `alc-leave` へ回すのは画面用の proxy だけ
  * (端末用・内部用は入れない。メール受信の取り込みは、この表を通らず email-receiver から直接 Service Binding で呼ぶ)。
+ * `/api/tenko-book/` は点呼簿 (点呼記録簿・運行の確認) の API (prefix。Refs ohishi-exp/nuxt-tenko-book#1)。画面 (nuxt-tenko-book) からだけ
+ * 呼ぶので `rust-tenko-book-worker` へ回すのは画面用の proxy だけ (端末用・内部用は入れない)。
  * `/api/fuel/` は燃料 (給油の実績・給油カード) の参照と CSV 取り込みの API (prefix)。画面 (nuxt-dtako-admin) からだけ呼ぶので
  * `rust-fuel-worker` へ回すのは画面用の proxy だけ (Windows の常駐アプリは `/m/fuel-utran/*` の machine-relay を通り、この表は引かない)。
  * `/api/internal/lineworks/send` は LINE WORKS への通知の送信 (完全一致)。内部用の proxy (internal-jwt クラス) と端末通知
@@ -236,6 +238,7 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["internal"],
   },
   { match: "prefix", path: "/api/leave/", binding: "ALC_LEAVE", host: "rust-leave", proxies: ["browser"] },
+  { match: "prefix", path: "/api/tenko-book/", binding: "ALC_TENKO_BOOK", host: "rust-tenko-book", proxies: ["browser"] },
   { match: "prefix", path: "/api/fuel/", binding: "FUEL_WORKER", host: "rust-fuel-worker", proxies: ["browser"] },
   { match: "exact", path: "/api/internal/lineworks/send", binding: "ALC_LINEWORKS", host: "alc-lineworks", proxies: ["internal"] },
   { match: "exact", path: "/api/lineworks/deploy-check", binding: "ALC_LINEWORKS", host: "alc-lineworks", proxies: ["browser"] },

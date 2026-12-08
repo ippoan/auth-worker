@@ -138,6 +138,14 @@ service = "alc-dtako"
 binding = "ALC_LEAVE"
 service = "rust-leave-worker"
 
+# 点呼簿の worker (ohishi-exp/rust-tenko-book-worker、ohishi-exp/nuxt-tenko-book#1) への service binding。
+# 点呼簿の API /api/tenko-book/* を、画面用の proxy (/alc-proxy) からこの binding に回す (src/lib/alc-backend-route.ts)。
+# rust-tenko-book-worker は workers_dev = false・route なしで、届く経路はこの binding だけ。
+# staging は rust-tenko-book-worker-staging を bind (env.staging.services)。
+[[services]]
+binding = "ALC_TENKO_BOOK"
+service = "rust-tenko-book-worker"
+
 # 休暇申請の画面 (ohishi-exp/nuxt-leave、ohishi-exp/rust-leave-worker#1) への service binding。
 # 機械の入口 /m/leave-scan/* (src/handlers/machine-relay.ts) が、機械用資格情報の Basic を照合したあと
 # /dav/* へ中継する (X-Internal-Shared-Secret を付ける)。nuxt-leave も auth-worker を bind しているので循環するが、
@@ -691,6 +699,11 @@ service = "alc-dtako-staging"
 [[env.staging.services]]
 binding = "ALC_LEAVE"
 service = "rust-leave-worker-staging"
+
+# rust-tenko-book-worker staging (ohishi-exp/nuxt-tenko-book#1)。staging の front から staging の worker を試すため bind する。
+[[env.staging.services]]
+binding = "ALC_TENKO_BOOK"
+service = "rust-tenko-book-worker-staging"
 
 # nuxt-leave staging (ohishi-exp/rust-leave-worker#1)。機械の入口 /m/leave-scan/* の中継先。
 [[env.staging.services]]

@@ -277,6 +277,10 @@ export interface Env {
    *  `/api/leave/*` を alc-proxy (画面用) が Cloud Run でなくここへ流す (`lib/alc-backend-route.ts`)。
    *  未定義なら 404。 */
   ALC_LEAVE?: Fetcher;
+  /** 点呼簿の worker (`rust-tenko-book-worker`) への service binding。定義されている時だけ
+   *  `/api/tenko-book/*` を alc-proxy (画面用) がここへ流す (`lib/alc-backend-route.ts`)。
+   *  未定義なら 404 (Refs ohishi-exp/nuxt-tenko-book#1)。 */
+  ALC_TENKO_BOOK?: Fetcher;
   /** 休暇申請の画面 (`nuxt-leave`) への service binding。機械の入口 `/m/leave-scan/*`
    *  (`handlers/machine-relay.ts`) が、機械用資格情報の Basic を照合したあと `/dav/*` へ中継する。
    *  未定義なら `/m/leave-scan/*` は Basic が通っても 503 (Refs ohishi-exp/rust-leave-worker#1)。 */
