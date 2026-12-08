@@ -48,8 +48,8 @@ jobs:
       # dirs は repos と同順 (alc-app のみ web/、他は repo root)。cross-org
       # (ohishi-exp) 分は PROPAGATE_PAT がその org に repo scope を持つ必要あり。
       npm_publish_name: '@ippoan/auth-client'
-      npm_publish_propagate_repos: 'ippoan/nuxt-pwa-carins,ippoan/nuxt-items,ohishi-exp/nuxt_dtako_logs,ohishi-exp/nuxt-ichibanboshi,ohishi-exp/nuxt-ichibanboshi-seikyu,ohishi-exp/nuxt-dtako-admin,ippoan/nuxt-trouble,ippoan/nuxt-notify,ippoan/alc-app,ohishi-exp/nuxt-leave'
-      npm_publish_propagate_dirs: '.,.,.,.,.,.,.,.,web,.'
+      npm_publish_propagate_repos: 'ippoan/nuxt-pwa-carins,ippoan/nuxt-items,ohishi-exp/nuxt_dtako_logs,ohishi-exp/nuxt-ichibanboshi,ohishi-exp/nuxt-ichibanboshi-seikyu,ohishi-exp/nuxt-dtako-admin,ippoan/nuxt-trouble,ippoan/nuxt-notify,ippoan/alc-app,ohishi-exp/nuxt-leave,ohishi-exp/nuxt-tenko-book'
+      npm_publish_propagate_dirs: '.,.,.,.,.,.,.,.,web,.,.'
     secrets: inherit
 
   # PR run: staging deploy 直後に、CF Secrets Store binding 経由で auth-worker が

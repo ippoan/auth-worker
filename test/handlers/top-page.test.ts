@@ -391,6 +391,23 @@ describe("handleTopPage", () => {
     );
   });
 
+  it("maps tenko-book.ippoan.org to 点呼簿", async () => {
+    const env = createMockEnv({
+      allowedOrigins: "https://tenko-book.ippoan.org",
+    });
+    const req = new Request("https://auth.test.example/top", {
+      headers: { Cookie: await authedCookie() },
+    });
+
+    await handleTopPage(req, env);
+
+    expect(renderTopPage).toHaveBeenCalledWith(
+      [{ name: "点呼簿", url: "https://tenko-book.ippoan.org", icon: "📋", description: "点呼記録簿・運行の確認" }],
+      "https://auth.test.example",
+      expect.objectContaining({ workerEnv: "prod" }),
+    );
+  });
+
   it("falls back to generic app entry for unknown origins", async () => {
     const env = createMockEnv({
       allowedOrigins: "https://unknown.example",

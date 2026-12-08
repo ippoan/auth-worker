@@ -161,6 +161,20 @@ describe("resolveAlcBinding", () => {
     expect(resolveAlcBinding("/api/leave/settings", env, "browser")).toBeNull();
   });
 
+  it("/api/tenko-book/ は画面用だけ ALC_TENKO_BOOK へ解決され、端末用・内部用は null (Refs ohishi-exp/nuxt-tenko-book#1)", () => {
+    const tenkoBook = makeBinding();
+    const { env } = setup({ ALC_TENKO_BOOK: tenkoBook as unknown as Fetcher });
+    expect(resolveAlcBinding("/api/tenko-book/records", env, "browser")).toEqual({ fetcher: tenkoBook, host: "rust-tenko-book" });
+    expect(resolveAlcBinding("/api/tenko-book/records", env, "device")).toBeNull();
+    expect(resolveAlcBinding("/api/tenko-book/records", env, "internal")).toBeNull();
+    expect(resolveAlcBinding("/api/tenko-book-x/records", env, "browser")).toBeNull();
+  });
+
+  it("/api/tenko-book/ は binding 未定義なら null (画面用の proxy は 404)", () => {
+    const { env } = setup();
+    expect(resolveAlcBinding("/api/tenko-book/records", env, "browser")).toBeNull();
+  });
+
   it("/api/fuel/ は画面用だけ FUEL_WORKER へ解決され、端末用・内部用は null (Refs yhonda-ohishi/nginx#814)", () => {
     const fuel = makeBinding();
     const { env } = setup({ FUEL_WORKER: fuel as unknown as Fetcher });

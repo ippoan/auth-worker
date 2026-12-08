@@ -34,6 +34,8 @@ const APP_PATTERNS: Array<{
   { match: (o) => o.includes("ohishi2") || o.includes("dtako-logs"), name: "車両位置", icon: "🚛", description: "GPS トラック位置" },
   { match: (o) => o.includes("dtako-admin") || o.includes("dtako"), name: "DTako 管理", icon: "DVR", description: "ドライブレコーダーログ" },
   { match: (o) => o.includes("nuxt-items") || o.includes("items"), name: "物品管理", icon: "箱", description: "組織・個人の物品管理" },
+  // 点呼簿 (ohishi-exp/nuxt-tenko-book) は alc より前に置く (今は "tenko-book" が alc に吸われないが、将来の衝突を避ける。配列順 = dedup priority)。
+  { match: (o) => o.includes("tenko-book"), name: "点呼簿", icon: "📋", description: "点呼記録簿・運行の確認" },
   { match: (o) => o.includes("alc-app") || (o.includes("alc") && !o.includes("alc-api")), name: "アルコールチェック", icon: "🍺", description: "アルコール検知・管理" },
   // ichibanboshi-seikyu (燃料サーチャージ請求) は一番星本体 (売上分析) と別アプリ。
   // 「一番星」より前に置いて先にマッチさせる (= "ichibanboshi" 部分一致で
