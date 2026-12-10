@@ -2539,6 +2539,58 @@ describe("指静脈の認証ログ POST /api/vein/auth-shots・GET /api/vein/aut
   });
 });
 
+describe("指静脈の照合の結果 POST /api/vein/match-events (Refs ippoan/alc-app#813)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+  const PATH = "/device-data-proxy/api/vein/match-events";
+  const tokenFor = (role: string) =>
+    signTestJwt({ sub: "device-x", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+  function okFetch() {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+        new Response("{}", { status: 201 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+  const call = async (role: string, method = "POST") =>
+    handleDeviceDataProxy(
+      req(PATH, {
+        method,
+        token: await tokenFor(role),
+        headers: { "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify({ mode: "identify", result: "NOMATCH", fv_slot: 0, captured_at: "2026-12-10T00:00:00Z" }),
+      }),
+      env(),
+    );
+
+  for (const role of [DEVICE_ROLE_KIOSK, DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION]) {
+    it(`${role}: POST はテナントの一覧に関係なく alc-vein-worker 側の口へ forward する (X-Device-Id 付き)`, async () => {
+      const fetchMock = okFetch();
+      const res = await call(role);
+      expect(res.status).toBe(201);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(String(url)).toBe("https://alc-api.test.example/api/vein/match-events");
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("X-Device-Id")).toBe("device-x");
+    });
+    it(`${role}: GET・PUT は通さない`, async () => {
+      const fetchMock = okFetch();
+      expect((await call(role, "GET")).status).toBe(403);
+      expect((await call(role, "PUT")).status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+
+  it("開けていない鍵 (dtako-ingest・cam-host) は 403", async () => {
+    const fetchMock = okFetch();
+    for (const role of [DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_CAM_HOST]) {
+      expect((await call(role)).status, role).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("指静脈の 1:1 確かめ POST /api/vein/verify-shot (Refs ippoan/alc-app-s3#352)", () => {
   beforeEach(() => vi.restoreAllMocks());
   const PATH = "/device-data-proxy/api/vein/verify-shot";
