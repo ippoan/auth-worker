@@ -404,6 +404,22 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/upload/face-photo", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "device"] },
   { match: "exact", path: "/api/upload/blow-video", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "device"] },
   { match: "exact", path: "/api/upload/report-audio", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["browser", "device"] },
+  // 遠隔点呼の通話の録画 (上げる POST `{uuid}?side=&seq=` と一覧 GET `{uuid}`、再生 GET `{uuid}/{name}`。Refs ippoan/alc-app#870)。
+  // 端末用の method の絞り込みは device-data-proxy の許可表 (キオスクは POST だけ、運行管理者席は 3 本とも)
+  {
+    match: "pattern",
+    pattern: /^\/api\/tenko-call-recordings\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    binding: "ALC_MEASUREMENTS",
+    host: "alc-measurements",
+    proxies: ["browser", "device"],
+  },
+  {
+    match: "pattern",
+    pattern: /^\/api\/tenko-call-recordings\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9.-]+$/i,
+    binding: "ALC_MEASUREMENTS",
+    host: "alc-measurements",
+    proxies: ["browser", "device"],
+  },
   { match: "prefix", path: "/api/items/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser"] },
   { match: "prefix", path: "/api/item-files/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser"] },
   { match: "prefix", path: "/api/carrying-items/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser", "device"] },

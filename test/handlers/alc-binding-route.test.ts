@@ -1874,6 +1874,92 @@ describe("測定の口 → ALC_MEASUREMENTS binding (Refs ippoan/alc-app#436)", 
     }
   });
 
+  describe("遠隔点呼の通話の録画 /api/tenko-call-recordings (Refs ippoan/alc-app#870)", () => {
+    const NAME = "driver-0001-1765330000000.webm";
+    const PATHS = [
+      `/api/tenko-call-recordings/${ID}`,
+      `/api/tenko-call-recordings/${ID.toUpperCase()}`,
+      `/api/tenko-call-recordings/${ID}/${NAME}`,
+    ];
+
+    async function deviceReq(path: string, method: string, role: string) {
+      const token = await signTestJwt({ sub: "device-1", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+      return new Request(`https://auth.test.example/device-data-proxy${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, ...(method === "GET" ? {} : { "content-type": "video/webm" }) },
+        ...(method === "GET" ? {} : { body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]) }),
+      });
+    }
+
+    it("3 本は画面用と端末用だけ ALC_MEASUREMENTS へ。uuid でない・name の形が違う・段の余りは回らない", () => {
+      const { measurements, env } = setupMeasurements();
+      const target = { fetcher: measurements, host: "alc-measurements" };
+      for (const path of PATHS) {
+        for (const proxy of ["browser", "device"] as const) {
+          for (const method of ["GET", "POST"]) {
+            expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toEqual(target);
+          }
+        }
+        for (const proxy of ["internal", "admin", "rpc"] as const) {
+          expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toBeNull();
+        }
+      }
+      for (const near of [
+        "/api/tenko-call-recordings",
+        "/api/tenko-call-recordings/",
+        "/api/tenko-call-recordings/x",
+        `/api/tenko-call-recordings/${ID}/`,
+        `/api/tenko-call-recordings/${ID}/a/b.webm`,
+        `/api/tenko-call-recordings/${ID}/a_b.webm`,
+        `/api/tenko-call-recordings/${ID}x`,
+        `/api/tenko-call-recordingsx/${ID}`,
+      ]) {
+        expect(resolveAlcBinding(near, env, "browser", "GET"), near).toBeNull();
+      }
+    });
+
+    it("キオスクの POST は query ごと binding に届く (Cloud Run を呼ばない)", async () => {
+      const { measurements, cloudRun, env } = setupMeasurements();
+      const path = `/api/tenko-call-recordings/${ID}?side=driver&seq=1`;
+      const res = await handleDeviceDataProxy(await deviceReq(path, "POST", DEVICE_ROLE_KIOSK), env);
+      expect(await res.text()).toBe("from-binding");
+      const [url, init] = measurements.fetch.mock.calls[0]!;
+      expect(url).toBe(`https://alc-measurements${path}`);
+      expect(init!.method).toBe("POST");
+      expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
+
+    it("キオスクの GET (一覧・再生) は 403 で、binding にも Cloud Run にも届かない", async () => {
+      const { measurements, cloudRun, env } = setupMeasurements();
+      for (const path of [`/api/tenko-call-recordings/${ID}`, `/api/tenko-call-recordings/${ID}/${NAME}`]) {
+        const res = await handleDeviceDataProxy(await deviceReq(path, "GET", DEVICE_ROLE_KIOSK), env);
+        expect(res.status, path).toBe(403);
+      }
+      const res = await handleDeviceDataProxy(await deviceReq(`/api/tenko-call-recordings/${ID}/${NAME}`, "POST", DEVICE_ROLE_KIOSK), env);
+      expect(res.status).toBe(403);
+      expect(measurements.fetch).not.toHaveBeenCalled();
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
+
+    it("運行管理者席は POST・一覧・再生の 3 本とも binding に届く", async () => {
+      const { measurements, cloudRun, env } = setupMeasurements();
+      for (const [method, path] of [
+        ["POST", `/api/tenko-call-recordings/${ID}?side=manager&seq=0`],
+        ["GET", `/api/tenko-call-recordings/${ID}`],
+        ["GET", `/api/tenko-call-recordings/${ID}/${NAME}`],
+      ] as const) {
+        measurements.fetch.mockClear();
+        const res = await handleDeviceDataProxy(await deviceReq(path, method, DEVICE_ROLE_TENKO_MANAGER), env);
+        expect(await res.text(), `${method} ${path}`).toBe("from-binding");
+        const [url, init] = measurements.fetch.mock.calls[0]!;
+        expect(url).toBe(`https://alc-measurements${path}`);
+        expect(init!.method).toBe(method);
+      }
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
+  });
+
   it("大文字の UUID でも ALC_MEASUREMENTS へ行く", () => {
     const { measurements, env } = setupMeasurements();
     const target = { fetcher: measurements, host: "alc-measurements" };
