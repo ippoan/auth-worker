@@ -257,6 +257,11 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/upload\/face-photo$/ },
   { method: "POST", pattern: /^\/api\/upload\/blow-video$/ },
   { method: "POST", pattern: /^\/api\/upload\/report-audio$/ },
+  // 遠隔点呼の通話の録画を上げる (運転者の端末の側。一覧・再生の GET は開けない。Refs ippoan/alc-app#870)
+  {
+    method: "POST",
+    pattern: /^\/api\/tenko-call-recordings\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+  },
   { method: "GET", pattern: /^\/api\/tenko\/schedules\/pending\/[^/]+$/ },
   { method: "POST", pattern: /^\/api\/tenko\/sessions\/start$/ },
   {
@@ -451,6 +456,10 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: new RegExp(`^/api/measurements/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: new RegExp(`^/api/measurements/${UUID_SEGMENT}/face-photo$`) },
   { method: "GET", pattern: new RegExp(`^/api/measurements/${UUID_SEGMENT}/video$`) },
+  // 遠隔点呼の通話の録画 (席の側が上げる POST と、点呼の詳細の一覧・再生の GET。Refs ippoan/alc-app#870)
+  { method: "POST", pattern: new RegExp(`^/api/tenko-call-recordings/${UUID_SEGMENT}$`) },
+  { method: "GET", pattern: new RegExp(`^/api/tenko-call-recordings/${UUID_SEGMENT}$`) },
+  { method: "GET", pattern: new RegExp(`^/api/tenko-call-recordings/${UUID_SEGMENT}/[A-Za-z0-9.-]+$`) },
   // 点呼の詳細の本人確認のときの顔写真 (自己点検表 ト①。Refs ippoan/alc-app#720)
   { method: "GET", pattern: new RegExp(`^/api/tenko/identity-events/${UUID_SEGMENT}/face-photo$`) },
   { method: "GET", pattern: /^\/api\/tenko\/records\/csv$/ },

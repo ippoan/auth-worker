@@ -476,6 +476,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "POST", path: "/api/upload/face-photo" },
     { method: "POST", path: "/api/upload/blow-video" },
     { method: "POST", path: "/api/upload/report-audio" },
+    // 遠隔点呼の通話の録画を上げる (POST だけ。Refs ippoan/alc-app#870)
+    { method: "POST", path: "/api/tenko-call-recordings/33333333-3333-3333-3333-333333333333" },
     { method: "GET", path: "/api/tenko/schedules/pending/emp-1" },
     { method: "POST", path: "/api/tenko/sessions/start" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/medical" },
@@ -578,6 +580,11 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "POST", path: "/api/measurements/m-1/tenko/x" },
       { method: "POST", path: "/api/measurements/tenko" },
       { method: "GET", path: "/api/car-inspections/lookup" },
+      // 通話の録画の一覧・再生は運行管理者席の鍵だけ (キオスクは上げる POST だけ。Refs ippoan/alc-app#870)
+      { method: "GET", path: "/api/tenko-call-recordings/33333333-3333-3333-3333-333333333333" },
+      { method: "GET", path: "/api/tenko-call-recordings/33333333-3333-3333-3333-333333333333/driver-0001-1765330000000.webm" },
+      { method: "POST", path: "/api/tenko-call-recordings/33333333-3333-3333-3333-333333333333/driver-0001-1765330000000.webm" },
+      { method: "POST", path: "/api/tenko-call-recordings/not-a-uuid" },
     ];
     for (const { method, path } of cases) {
       const res = await handleDeviceDataProxy(
@@ -815,6 +822,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "GET", path: `/api/measurements/${MID}` },
     { method: "GET", path: `/api/measurements/${MID}/face-photo` },
     { method: "GET", path: `/api/measurements/${MID}/video` },
+    // 遠隔点呼の通話の録画 (席の側が上げる・点呼の詳細の一覧と再生。Refs ippoan/alc-app#870)
+    { method: "POST", path: `/api/tenko-call-recordings/${MID}` },
+    { method: "GET", path: `/api/tenko-call-recordings/${MID}` },
+    { method: "GET", path: `/api/tenko-call-recordings/${MID}/manager-0000-1765330000000.webm` },
     { method: "GET", path: `/api/tenko/identity-events/${MID}/face-photo` },
     { method: "GET", path: "/api/tenko/records/csv" },
     { method: "GET", path: "/api/tenko/health-baselines" },
