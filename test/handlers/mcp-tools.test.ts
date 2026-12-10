@@ -2322,6 +2322,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(names).toContain("vein_auth_rejudge");
       expect(names).toContain("vein_approval_check");
       expect(names).toContain("vein_daily_report");
+      expect(names).toContain("vein_record_entries");
     });
 
     it("vein_approval_check: GET /api/vein/devices/approval-check を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
@@ -2517,7 +2518,162 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(parsed(r2)).toMatchObject({ error: "backend_error", status: 200, body: "oops" });
     });
 
-    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check", "vein_daily_report"]) {
+    describe("vein_record_entries (Refs ippoan/alc-app#745)", () => {
+      const DEV = "alarm:0123456789abcdef";
+      const EMP_A = "11111111-1111-4111-8111-111111111111";
+      const EMP_B = "22222222-2222-4222-8222-222222222222";
+      const PARTNER = "33333333-3333-4333-8333-333333333333";
+      const tool = "vein_record_entries";
+      const cand = (kinds: Array<{ pass: boolean; scores: number[] } | null>) => ({
+        employee_id: EMP_A,
+        device_id: DEV,
+        record_kind: "composed",
+        active_trim: null,
+        templates: kinds.map((self, index) => ({ index, self, partner: null, suggested: false })),
+      });
+
+      it("employee_id 指定: 候補の口を管理者の identity 付きで呼び、JSON をそのまま返す", async () => {
+        const payload = cand([{ pass: true, scores: [90, 80, 70] }]);
+        const { env, seen } = veinEnv(okJson(payload));
+        const r = await callDeviceTool(
+          env,
+          { device_id: "alarm-0123456789abcdef", employee_id: EMP_A, partner_id: PARTNER, pick: "own" },
+          { tool },
+        );
+        expect(r.isError).toBe(false);
+        expect(parsed(r)).toEqual(payload);
+        expect(seen).toHaveLength(1);
+        const u = new URL(seen[0]!.url);
+        expect(u.pathname).toBe("/api/vein/record-trims/candidates");
+        expect(u.searchParams.get("employee_id")).toBe(EMP_A);
+        expect(u.searchParams.get("device_id")).toBe(DEV);
+        expect(u.searchParams.get("partner_id")).toBe(PARTNER);
+        expect(u.searchParams.get("pick")).toBe("own");
+        expect(seen[0]!.method).toBe("GET");
+        expect(seen[0]!.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+        expect(seen[0]!.headers.get("X-User-Role")).toBe("admin");
+        expect(seen[0]!.headers.get("X-User-ID")).toBe("user-uuid-1");
+        expect(seen[0]!.headers.get("X-User-Email")).toBe("dev@example.com");
+        expect(seen[0]!.headers.get("X-User-Developer")).toBeNull();
+      });
+
+      it("partner_id・pick を省略したら query に載せない (古い vein の 400 はそのまま返す)", async () => {
+        const { env, seen } = veinEnv(() => new Response('{"error":"bad_request"}', { status: 400 }));
+        const r = await callDeviceTool(env, { device_id: DEV, employee_id: EMP_A }, { tool });
+        const u = new URL(seen[0]!.url);
+        expect(u.searchParams.has("partner_id")).toBe(false);
+        expect(u.searchParams.has("pick")).toBe(false);
+        expect(parsed(r)).toEqual({ error: "backend_error", status: 400, body: '{"error":"bad_request"}' });
+      });
+
+      it("employee_id 省略: 承認済みの全員を逐次引き、marks (○ × −) で返す。失敗した人は error で続ける", async () => {
+        const { env, seen } = veinEnv((req) => {
+          const u = new URL(req.url);
+          if (u.pathname === "/api/vein/templates/approved") {
+            return new Response(
+              JSON.stringify([
+                { employee_id: EMP_A, updated_at: "2026-12-01T00:00:00Z" },
+                { employee_id: EMP_B, updated_at: "2026-12-01T00:00:00Z" },
+                { updated_at: "2026-12-01T00:00:00Z" },
+              ]),
+              { status: 200 },
+            );
+          }
+          if (u.searchParams.get("employee_id") === EMP_A) {
+            return new Response(
+              JSON.stringify({
+                ...cand([
+                  { pass: true, scores: [90, 80, 70] },
+                  { pass: false, scores: [10, 5, 3] },
+                  { pass: false, scores: [0, 0, 0] },
+                  null,
+                ]),
+                active_trim: { id: "t-1", removed_indexes: [2], created_at: "2026-12-02T00:00:00Z" },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response('{"error":"no_approved_module_record"}', { status: 404 });
+        });
+        const r = await callDeviceTool(env, { device_id: DEV }, { tool });
+        expect(r.isError).toBe(false);
+        expect(parsed(r)).toEqual({
+          device_id: DEV,
+          people: [
+            {
+              employee_id: EMP_A,
+              record_kind: "composed",
+              active_trim: { id: "t-1", removed_indexes: [2], created_at: "2026-12-02T00:00:00Z" },
+              marks: "○×−−",
+            },
+            {
+              employee_id: EMP_B,
+              error: "backend_error",
+              status: 404,
+              body: '{"error":"no_approved_module_record"}',
+            },
+          ],
+        });
+        expect(seen.map((s) => new URL(s.url).pathname)).toEqual([
+          "/api/vein/templates/approved",
+          "/api/vein/record-trims/candidates",
+          "/api/vein/record-trims/candidates",
+        ]);
+        expect(seen[0]!.headers.get("X-User-Role")).toBe("admin");
+      });
+
+      it("承認済みの一覧が取れなければ {error, status, body}、読めない応答の人は空の marks", async () => {
+        const bad = veinEnv(() => new Response("oops", { status: 502 }));
+        expect(parsed(await callDeviceTool(bad.env, { device_id: DEV }, { tool }))).toEqual({
+          error: "backend_error",
+          status: 502,
+          body: "oops",
+        });
+        const odd = veinEnv((req) =>
+          new URL(req.url).pathname === "/api/vein/templates/approved"
+            ? new Response(JSON.stringify([{ employee_id: EMP_A }]), { status: 200 })
+            : new Response("[]", { status: 200 }),
+        );
+        expect(parsed(await callDeviceTool(odd.env, { device_id: DEV }, { tool }))).toEqual({
+          device_id: DEV,
+          people: [{ employee_id: EMP_A, record_kind: null, active_trim: null, marks: "" }],
+        });
+        const none = veinEnv(okJson({}));
+        expect(parsed(await callDeviceTool(none.env, { device_id: DEV }, { tool }))).toEqual({
+          device_id: DEV,
+          people: [],
+        });
+      });
+
+      it("引数が不正なら vein へ届かず拒否する", async () => {
+        const { env, seen } = veinEnv(okJson({}));
+        for (const a of [
+          {},
+          { device_id: "alarm:xyz" },
+          { device_id: "kiosk-0123456789abcdef" },
+          { device_id: DEV, employee_id: "nope" },
+          { device_id: DEV, partner_id: 5 },
+          { device_id: DEV, pick: "other" },
+        ]) {
+          const r = await callDeviceTool(env, a, { tool });
+          expect(r.isError).toBe(true);
+        }
+        expect(seen).toHaveLength(0);
+      });
+
+      it("呼び手が admin でなければ forbidden を返し、vein へ届かない", async () => {
+        const { env, seen } = veinEnv(okJson({}));
+        globalThis.fetch = vi.fn(async () => {
+          const res = internalUserResponse();
+          return new Response(JSON.stringify({ ...((await res.json()) as Record<string, unknown>), role: "member" }), { status: 200 });
+        }) as typeof fetch;
+        const r = await callDeviceTool(env, { device_id: DEV }, { tool });
+        expect(parsed(r)).toEqual({ error: "forbidden" });
+        expect(seen).toHaveLength(0);
+      });
+    });
+
+    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check", "vein_daily_report", "vein_record_entries"]) {
       it(`${tool}: allowlist 外の subject は issue_dev_token と同じエラーで拒否 (vein へ届かない)`, async () => {
         const { env, seen } = veinEnv(okJson({}));
         const jwt = await googleUserJwt({ email: "someone-else@example.com" });
@@ -2526,7 +2682,7 @@ describe("POST /mcp/tools — get_device_log", () => {
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
-            params: { name: tool, arguments: {} },
+            params: { name: tool, arguments: tool === "vein_record_entries" ? { device_id: "alarm:0123456789abcdef" } : {} },
           }),
           env,
         );
