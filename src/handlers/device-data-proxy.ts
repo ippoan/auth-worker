@@ -193,6 +193,13 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 新しい種類の到達面ではない (alc-vein-worker 側は tenant ヘッダーを信じ、認可はこの表だけ)。
  * 測定台と運行管理者席の鍵にも同じ 1 本を開ける。
  *
+ * 照合の結果 (`POST /api/vein/match-events`、Refs ippoan/alc-app#813): 照合 1 回ごとに、モジュールの判定
+ * (成功・不一致、当たった枠と持ち主、静脈の層・指紋互換の層の番号と点数、撮影の明るさ、覚えに書かれた枠) を
+ * alc-vein-worker へ 1 行預ける。毎朝の指静脈の日報で、端末ごと・人ごとの成否と不一致の型を分析するため。
+ * 生体データ (記録・撮影) は送らない。書くのは自分のテナント・自分の端末 (`X-Device-Id`) の行だけで、
+ * 読み出しの口は無い。認証ログ (`auth-shots`) と違い撮影を含まないので、テナントの一覧で絞らない。
+ * 測定台と運行管理者席の鍵にも同じ 1 本を開ける。
+ *
  * 登録の重複の通知 (`POST /api/vein/enroll-collisions`、Refs ippoan/alc-app#745): 指静脈の登録がモジュールの
  * 重複検査で止まったとき、端末が alc-vein-worker に管理者へのメールを送らせる。生体記録は返さず、書くのは通知の
  * 記録だけ。運行管理者席の鍵にも同じ 1 本を開ける (席の画面の「指静脈の登録」から呼ばれるため)。**同じ件で足した
@@ -234,6 +241,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
+  { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
@@ -445,6 +453,7 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
+  { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   // アルコール検知メールの宛先 (運行管理者の画面。上の doc の「アルコール検知メールの宛先」)
   { method: "GET", pattern: /^\/api\/notify\/alert-mail$/ },
@@ -585,6 +594,7 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
+  { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
