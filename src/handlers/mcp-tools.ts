@@ -37,6 +37,8 @@
  *     #540 の掲示板既読の調査用) も `mcp.write` + dev-login allowlist
  *   - `run_cam_clips_auto` (拠点カメラ 1 台の自動切り出しを今すぐ回す。dev token は画面用の proxy で
  *     書き込みを止められるので、試験記録の切り出しを確かめる口として MCP に置く) も `mcp.write` + dev-login allowlist
+ *   - `vein_record_entries` (静脈の記録を本ごとに分け、本ごとの点数と ○/×/− を返す読み取り。転送先が管理者を要るので
+ *     呼び手の role が admin のときだけ X-User-ID/Email/Role を付けて呼ぶ。Refs ippoan/alc-app#745) も `mcp.write` + dev-login allowlist + admin
  *   - `dtako_restore` (R2 に退避した車両の現在地のログの 1 日ぶんを DB に書き戻す。rust-alc-api の archive Job の
  *     `dtako-restore` を移した、W9 / Refs ippoan/rust-alc-api#680) も `mcp.write` + dev-login allowlist
  *   - `filing_archive_upload_url` (点呼の届出の申請済みの控えの zip を到達番号で保存する 1 回きりの PUT 先を発行。
@@ -1370,6 +1372,94 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "vein_record_entries",
+    description:
+      "Read-only. Split a person's finger-vein record on a device into its entries (up to 6 captures) " +
+      "and show, per entry, the score against the other entries of the same record (`self`: scores[3] " +
+      "and `pass`) and, when `partner_id` is given, against that person (`partner`, `suggested`). " +
+      "Calls alc-vein-worker GET /vein/record-trims/candidates. Without `employee_id` it walks every " +
+      "approved record of your tenant one person at a time and returns " +
+      "`{device_id, people: [{employee_id, record_kind, active_trim, marks}]}` where `marks` has one " +
+      "symbol per entry: ○ = self passes, × = self fails but has scores, − = self scores are all 0 or " +
+      "self is null (a person whose lookup failed comes back as `{employee_id, error, status?, body?}`). " +
+      "With `employee_id` it returns the vein worker's JSON as is. `device_id` is required " +
+      "(`alarm:<16hex>`; `alarm-<hex>` as used by kiosk_command is accepted). Optional `partner_id` " +
+      "(older vein workers answer 400 when it is missing: that error is returned as is) and `pick` " +
+      "('own' only). Errors are returned as `{error, status, body}`; a caller who is not a tenant " +
+      "admin gets `{error: 'forbidden'}`. Nothing is written and no biometric data is returned. " +
+      "Same allowlist gate as issue_dev_token; only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        device_id: { type: "string", description: "Device id, `alarm:<16hex>` (`alarm-<16hex>` is accepted)" },
+        employee_id: { type: "string", description: "Employee UUID; omit to list every approved record" },
+        partner_id: { type: "string", description: "Employee UUID to compare each entry against" },
+        pick: { type: "string", enum: ["own"], description: "Only 'own' (the device's own-pick record)" },
+      },
+      required: ["device_id"],
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const rawDevice = asString(args["device_id"]);
+      const deviceId = rawDevice === null ? null : rawDevice.replace(/^alarm-/, "alarm:");
+      if (!deviceId || !VEIN_DEVICE_ID_RE.test(deviceId)) {
+        throw new DevLoginError(400, "device_id must be alarm:<16 hex>");
+      }
+      const employeeId = args["employee_id"];
+      const partnerId = args["partner_id"];
+      for (const [name, v] of [["employee_id", employeeId], ["partner_id", partnerId]] as const) {
+        if (v !== undefined && (typeof v !== "string" || !CAMERA_ID_RE.test(v))) {
+          throw new DevLoginError(400, `${name} must be a UUID`);
+        }
+      }
+      const pick = args["pick"];
+      if (pick !== undefined && pick !== "own") throw new DevLoginError(400, "pick must be 'own'");
+
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      // 転送先 (alc-vein-worker) は X-User-Role: admin だけを管理者として受ける。本人が admin のときだけ名乗る
+      if (resolved.user.role !== "admin") return { error: "forbidden" };
+      const user = resolved.user;
+
+      const candidates = (employee: string): Promise<VeinAdminGet> => {
+        const q = new URLSearchParams({ employee_id: employee, device_id: deviceId });
+        if (typeof partnerId === "string") q.set("partner_id", partnerId);
+        if (pick === "own") q.set("pick", "own");
+        return veinAdminGet(ctx.env, user, VEIN_RECORD_TRIM_CANDIDATES_PATH, `?${q.toString()}`);
+      };
+
+      if (typeof employeeId === "string") {
+        const r = await candidates(employeeId);
+        return r.ok ? r.json : r.error;
+      }
+      const approved = await veinAdminGet(ctx.env, user, VEIN_TEMPLATES_APPROVED_PATH, "");
+      if (!approved.ok) return approved.error;
+      const ids = (Array.isArray(approved.json) ? approved.json : [])
+        .map((x) => (isObject(x) ? x["employee_id"] : undefined))
+        .filter((x): x is string => typeof x === "string");
+      const people: unknown[] = [];
+      // 人数分の呼び出しになるので逐次 (vein の照合は重い)。失敗した人は理由を載せて続ける
+      for (const id of ids) {
+        const r = await candidates(id);
+        if (!r.ok) {
+          people.push({ employee_id: id, ...r.error });
+          continue;
+        }
+        const j = isObject(r.json) ? r.json : {};
+        const entries = Array.isArray(j["templates"]) ? j["templates"] : [];
+        people.push({
+          employee_id: id,
+          record_kind: j["record_kind"] ?? null,
+          active_trim: j["active_trim"] ?? null,
+          marks: entries.map(entryMark).join(""),
+        });
+      }
+      return { device_id: deviceId, people };
+    },
+  },
+  {
     name: "run_cam_clips_auto",
     description:
       "Run the automatic clipping of one site camera of your tenant now (the same job as the hourly " +
@@ -1683,6 +1773,50 @@ async function forwardVeinAuthLog(
     return { error: "backend_error", status: res.status, body: res.body.slice(0, 500) };
   }
   return json;
+}
+
+/** `vein_record_entries` が呼ぶ alc-vein-worker の口 (管理者の読み取り。`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
+const VEIN_RECORD_TRIM_CANDIDATES_PATH = "/api/vein/record-trims/candidates";
+const VEIN_TEMPLATES_APPROVED_PATH = "/api/vein/templates/approved";
+const VEIN_DEVICE_ID_RE = /^alarm:[0-9a-f]{16}$/;
+
+type VeinAdminGet =
+  | { ok: true; json: unknown }
+  | { ok: false; error: { error: string; status?: number; body?: string } };
+
+/** 管理者 (`X-User-Role: admin`) の口への GET。呼び手が許可リストと role を確かめてあること。 */
+async function veinAdminGet(
+  env: Env,
+  user: { id: string; tenant_id: string; email: string; role: string },
+  path: string,
+  search: string,
+): Promise<VeinAdminGet> {
+  const res = await forwardAlcTenantRequest(env, {
+    tenantId: user.tenant_id,
+    path,
+    method: "GET",
+    search,
+    user: { id: user.id, email: user.email, role: user.role },
+  });
+  let json: unknown;
+  try {
+    json = JSON.parse(res.body);
+  } catch {
+    json = undefined;
+  }
+  if (res.status !== 200 || json === undefined) {
+    return { ok: false, error: { error: "backend_error", status: res.status, body: res.body.slice(0, 500) } };
+  }
+  return { ok: true, json };
+}
+
+/** 本 1 つの記号: ○ = 同じ記録の他の本に合格 / × = 合格しないが点数あり / − = 点数が全部 0 か self が null。 */
+function entryMark(entry: unknown): string {
+  const self = isObject(entry) ? entry["self"] : null;
+  if (!isObject(self)) return "−";
+  if (self["pass"] === true) return "○";
+  const scores = Array.isArray(self["scores"]) ? self["scores"] : [];
+  return scores.some((x) => typeof x === "number" && x > 0) ? "×" : "−";
 }
 
 const TOOL_BY_NAME: Record<string, ToolDef> = Object.fromEntries(

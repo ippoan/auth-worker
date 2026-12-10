@@ -85,6 +85,11 @@ export interface AlcTenantForwardInput {
    * 呼び手が開発者の許可リストを通してあること (この関数は検査しない)。
    */
   userDeveloper?: boolean;
+  /**
+   * 管理者の口 (vein の本の候補など、転送先が `X-User-Role: admin` を見る口) を叩くときだけ渡す。
+   * 呼び手が許可リストを通した本人の実際の id・email・role を渡すこと (role を偽らない。この関数は検査しない)。
+   */
+  user?: { id: string; email: string; role: string };
 }
 
 export async function forwardAlcTenantRequest(
@@ -97,6 +102,11 @@ export async function forwardAlcTenantRequest(
   if (input.contentType) headers["Content-Type"] = input.contentType;
   if (input.deviceDev) headers["X-Device-Dev"] = "1";
   if (input.userDeveloper) headers["X-User-Developer"] = "1";
+  if (input.user) {
+    headers["X-User-ID"] = input.user.id;
+    headers["X-User-Email"] = input.user.email;
+    headers["X-User-Role"] = input.user.role;
+  }
   const method = (input.method || "GET").toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
   const body = hasBody ? input.body : undefined;

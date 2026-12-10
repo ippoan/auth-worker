@@ -158,6 +158,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 指静脈の日報を見る・テストで送る (MCP `vein_daily_report`、開発者だけ。Refs ippoan/alc-vein-worker#51)。
   { match: "exact", path: "/api/vein/daily-report", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   { match: "exact", path: "/api/vein/daily-report/send", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["POST"] } },
+  // 静脈の記録を本ごとに見る (MCP `vein_record_entries`、管理者の読み取りだけ。Refs ippoan/alc-app#745)。
+  { match: "exact", path: "/api/vein/record-trims/candidates", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
+  { match: "exact", path: "/api/vein/templates/approved", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   { match: "prefix", path: "/api/vein/", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device"] },
   { match: "exact", path: "/api/upload", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "internal", "device"] },
   { match: "prefix", path: "/api/split-csv/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
