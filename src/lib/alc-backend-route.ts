@@ -79,7 +79,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * 車検証 (`/api/car-inspections/`・`/api/files`・`/api/nfc-tags/`) と車両整備 (`/api/maintenance/`) は `alc-carins` へ回す
  * (Refs ippoan/rust-alc-api#680)。画面用は nuxt-pwa-carins・nuxt-trouble・nuxt-vehicle-maintenance・alc-app。端末用は
  * 車検証の登録 (`/api/files`) と期限の照合 (`/api/car-inspections/lookup`。どちらも device-data-proxy の role の表で絞る)。
- * RPC は smb Worker の取り込み (SmbIngest の `/api/files`)。`/api/files` は下位の口が別なので完全一致・個別の行にし、
+ * RPC は smb Worker の取り込み (SmbIngest の `/api/files`) と、車検証の現行一覧 `/api/car-inspections/current` (GET だけ。dtako-scraper-relay の
+ * 週 1 の車両点検メール = 通信の途絶えた車両と車検切れの突き合わせ)。`/api/files` は下位の口が別なので完全一致・個別の行にし、
  * worker に無い下位の口 (`not-attached`・`{uuid}` の取得・削除・復元) と `/api/car-inspection-files/` は Cloud Run に残す。
  * タイムカード (`/api/timecard/`) は `alc-people` へ回す (W4d-a、Refs ippoan/rust-alc-api#680)。worker が rust の口を全部持つので
  * prefix。画面用 (alc-app の管理画面)・端末用 (キオスク・運行管理者席など。device-data-proxy の role の表で絞る)・RPC
@@ -101,7 +102,7 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * 1 日ぶんのセグメントを含む prefix)、運行 (`/api/operations/`、一覧・カレンダー・1 件の取得と削除・CSV を含む prefix)、
  * 変更記録 (`/api/dtako/operation-changes`)、イベントの分類 (`/api/event-classifications/`、更新を含む prefix)、
  * 車両の現在地のログの読み取り 4 口 (`/api/dtako-logs/current`・`current/select`・`by-date`・`by-date-range`、完全一致。
- * `bulk` は上の行のまま)。nuxt-dtako-admin・nuxt_dtako_logs・alc-app の管理画面が /alc-proxy 経由で呼ぶ。
+ * `bulk` は上の行のまま)。`current` だけ RPC にも GET で開ける (dtako-scraper-relay の週 1 の車両点検メールが車両ごとの最終データ時刻を読む)。nuxt-dtako-admin・nuxt_dtako_logs・alc-app の管理画面が /alc-proxy 経由で呼ぶ。
  * `/api/internal/operations` (完全一致) は内部用の proxy (shared-secret のクラス。nuxt-dtako-admin の server route) だけ。
  * 1 運行の KUDGSIR.csv `/api/internal/operations/{運行 NO}/csv/kudgsir` (運行 NO は数字に固定、種類は kudgsir だけ。GET だけ) も
  * 内部用の proxy だけ (dtako-scraper-relay が ETC カードの走行日を探し直す。Refs ohishi-exp/nuxt-dtako-admin#1287)。
@@ -191,7 +192,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "prefix", path: "/api/operations/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/dtako/operation-changes", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "prefix", path: "/api/event-classifications/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
-  { match: "exact", path: "/api/dtako-logs/current", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
+  // rpc は GET だけ (dtako-scraper-relay の週 1 の車両点検メール。Refs ohishi-exp/nuxt-dtako-admin の vehicle-health-report)
+  { match: "exact", path: "/api/dtako-logs/current", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "rpc"], methods: { rpc: ["GET"] } },
   { match: "exact", path: "/api/dtako-logs/current/select", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/dtako-logs/by-date", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/dtako-logs/by-date-range", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
@@ -425,6 +427,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "prefix", path: "/api/carrying-items/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser", "device"] },
   { match: "prefix", path: "/api/communication-items/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser"] },
   { match: "prefix", path: "/api/guidance-records/", binding: "ALC_RECORDS", host: "alc-records", proxies: ["browser"] },
+  // 車検証の現行一覧だけ rpc に GET で開ける (dtako-scraper-relay の週 1 の車両点検メール)。画面用・端末用は下の prefix 行と同じ
+  { match: "exact", path: "/api/car-inspections/current", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   { match: "prefix", path: "/api/car-inspections/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser", "device"] },
   { match: "exact", path: "/api/files", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser", "device", "rpc"] },
   { match: "exact", path: "/api/files/recent", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },

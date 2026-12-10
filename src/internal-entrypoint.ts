@@ -28,7 +28,7 @@ import {
 } from "./lib/alc-tenant-forward";
 
 /**
- * rust-alc-api へ転送を許可する path。**この 6 本だけ** (呼び手は
+ * rust-alc-api へ転送を許可する path。**この 8 本だけ** (呼び手は
  * dtako-scraper-relay と timecard-cf-worker の 2 worker)。
  *
  * - `/api/scraper/history` / `/api/dtako/events/etags` — スクレイプ履歴と etag
@@ -58,6 +58,13 @@ import {
  *   1 つだけ、tenant の根拠も同型 (呼び手側にある)。**1 リクエストで消せるのは 1 枚だけ**
  *   (bulk 系と違い一括削除にはしていない)。
  *
+ * - `/api/dtako-logs/current` / `/api/car-inspections/current` — 週 1 の車両点検メール
+ *   (デジタコの通信が 2 か月以上途絶え、かつ車検が切れている車両の一覧) の読み取り 2 本。
+ *   呼び手は dtako-scraper-relay だけ、tenant は `VEHICLE_STATE_TARGETS` の comp を
+ *   `DTAKO_ACCOUNTS` で引いた tenant_id (dtako-logs/bulk と同じ根拠)。**読むだけ** —
+ *   ここは method を見ないが、振り分けの表 (`alc-backend-route.ts`) の rpc 行が GET に
+ *   絞っているので、GET 以外は binding に届かず 404。
+ *
  * **method は見ない** (`.has(path)` のみで判定、下の FORWARDABLE_PATHS 参照) —
  * `/api/scraper/history` の 1 行で GET (履歴を読む = #933) と POST (無人実行を
  * 載せる = #931) の両方が通る。読めない履歴に書いても意味が無いので意図的に
@@ -81,6 +88,8 @@ const FORWARDABLE_PATHS: ReadonlySet<string> = new Set([
   "/api/dtako-logs/bulk",
   "/api/timecard/cards/bulk-by-code",
   "/api/timecard/cards/delete-by-card",
+  "/api/dtako-logs/current",
+  "/api/car-inspections/current",
 ]);
 
 /** `forwardAlcTenantData` の引数。RPC 越しに渡るので serializable な素の値だけ。 */
