@@ -2209,6 +2209,14 @@ describe("車検証・車両整備の口 → ALC_CARINS binding (Refs ippoan/rus
     expect(resolveAlcBinding("/api/files", env, "rpc")).toEqual(target);
     expect(resolveAlcBinding("/api/files", env, "internal")).toBeNull();
     expect(resolveAlcBinding("/api/files", env, "admin")).toBeNull();
+    // 車検証の現行一覧だけ rpc に GET で開ける (週 1 の車両点検メール)。画面用・端末用は method を絞らない
+    expect(resolveAlcBinding("/api/car-inspections/current", env, "rpc", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/car-inspections/current", env, "rpc", "POST")).toBeNull();
+    expect(resolveAlcBinding("/api/car-inspections/current", env, "browser", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/car-inspections/current", env, "device", "GET")).toEqual(target);
+    for (const path of BROWSER_AND_DEVICE.filter((p) => p !== "/api/car-inspections/current")) {
+      expect(resolveAlcBinding(path, env, "rpc", "GET"), `rpc GET ${path}`).toBeNull();
+    }
     for (const path of BROWSER_AND_DEVICE) {
       expect(resolveAlcBinding(path, env, "browser"), path).toEqual(target);
       expect(resolveAlcBinding(path, env, "device"), path).toEqual(target);
@@ -2770,6 +2778,8 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
       ["/api/internal/operations", ["internal"]],
       ["/api/scraper/history", ["browser", "rpc", "device"]],
     ];
+    // 車両ごとの最終データ時刻は rpc にも GET で開ける (週 1 の車両点検メール)
+    rows[rows.findIndex(([p]) => p === "/api/dtako-logs/current")] = ["/api/dtako-logs/current", ["browser", "rpc"]];
     for (const [path, allowed] of rows) {
       for (const proxy of ["browser", "internal", "device", "admin", "rpc"] as const) {
         const want = allowed.includes(proxy) ? target : null;

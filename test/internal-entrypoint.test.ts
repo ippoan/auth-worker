@@ -352,7 +352,7 @@ describe("InternalEntrypoint#forwardAlcTenantData (issue #483)", () => {
     for (const path of [
       "/api/dtako-logs",
       "/api/dtako-logs/bulk/",
-      "/api/dtako-logs/current",
+      "/api/dtako-logs/current/select",
       "/api/dtako-logs/by-date",
       "/api/dtako-logs/bulk/../current",
     ]) {
@@ -514,6 +514,74 @@ describe("InternalEntrypoint#forwardAlcTenantData → ALC_DTAKO (W5a、Refs ippo
     expect(url).toBe("https://alc-dtako/api/dtako-logs/bulk");
     expect(init!.method).toBe("POST");
     expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("InternalEntrypoint#forwardAlcTenantData → 週 1 の車両点検メールの読み取り 2 本", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  function jsonBinding() {
+    return {
+      fetch: vi.fn(
+        async (_url: string, _init?: RequestInit) =>
+          new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }),
+      ),
+    };
+  }
+
+  it.each([
+    ["/api/dtako-logs/current", "ALC_DTAKO", "https://alc-dtako/api/dtako-logs/current"],
+    ["/api/car-inspections/current", "ALC_CARINS", "https://alc-carins/api/car-inspections/current"],
+  ])("%s は GET で %s へ渡す (X-Tenant-ID 付き、global fetch は呼ばない)", async (path, name, want) => {
+    const fetchMock = mockFetch();
+    const binding = jsonBinding();
+    const out = await rpc({ [name]: binding as unknown as Fetcher }).forwardAlcTenantData({
+      tenantId: TENANT,
+      path,
+      method: "GET",
+    });
+    expect(out.status).toBe(200);
+    const [url, init] = binding.fetch.mock.calls[0]!;
+    expect(url).toBe(want);
+    expect(init!.method).toBe("GET");
+    expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/api/dtako-logs/current", "ALC_DTAKO"],
+    ["/api/car-inspections/current", "ALC_CARINS"],
+  ])("★ %s の GET 以外は binding に届かず 404 (読むだけ)", async (path, name) => {
+    const fetchMock = mockFetch();
+    const binding = jsonBinding();
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const out = await rpc({ [name]: binding as unknown as Fetcher }).forwardAlcTenantData({
+        tenantId: TENANT,
+        path,
+        method,
+        body: "{}",
+        contentType: "application/json",
+      });
+      expect(out.status, method).toBe(404);
+    }
+    expect(binding.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ 車検証の兄弟の口は開かない (完全一致のまま)", async () => {
+    const fetchMock = mockFetch();
+    for (const path of [
+      "/api/car-inspections/expired",
+      "/api/car-inspections/lookup",
+      "/api/car-inspections/current/",
+      "/api/car-inspections",
+      "/api/car-inspections/current/../expired",
+    ]) {
+      const out = await rpc().forwardAlcTenantData({ tenantId: TENANT, path, method: "GET" });
+      expect(out.status, path).toBe(403);
+      expect(JSON.parse(out.body).error).toBe("path_not_forwardable");
+    }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
