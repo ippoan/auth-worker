@@ -1997,6 +1997,32 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(rec.calls[0]!.method).toBe("GET");
     });
 
+    it("list: Vein Station は鍵の名前 (日報と同じ) で引く — ota-status の alarm-<fp> を alarm:<fp> に揃える", async () => {
+      const rec = fwRecorder();
+      const env = logEnv(rec.fetcher);
+      const kv = env.AUTH_CONFIG as unknown as KVNamespace;
+      await kv.put(`alarmkeys:${TENANT_ID}`, JSON.stringify(["0123456789abcdef", "1111111111111111"]));
+      await kv.put(
+        "alarmkey:0123456789abcdef",
+        JSON.stringify({ pubkey: "pk", tenant_id: TENANT_ID, label: "example-station", usage: "kiosk", created_at: 1 }),
+      );
+      // 索引が指していても他テナントの鍵の名前は付けない
+      await kv.put(
+        "alarmkey:1111111111111111",
+        JSON.stringify({ pubkey: "pk", tenant_id: "tenant-uuid-other", label: "other", usage: "kiosk", created_at: 1 }),
+      );
+      const out = parsed(resultOf(await call(env, "list_firmware_devices", {})));
+      const byId = Object.fromEntries(
+        (out["devices"] as Array<Record<string, unknown>>).map((d) => [d["device_id"], d["label"]]),
+      );
+      expect(byId).toEqual({
+        [STATION_ID]: "example-station",
+        [DEVICE_ID]: "example-hub",
+        "alarm-fedcba9876543210": null,
+        "alarm-1111111111111111": null,
+      });
+    });
+
     it("list: 登録簿が読めなくても一覧は出す (label は全部 null)", async () => {
       const rec = fwRecorder();
       const env = logEnv(rec.fetcher);
