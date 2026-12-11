@@ -2752,7 +2752,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       const EMP_B = "22222222-2222-4222-8222-222222222222";
       const PARTNER = "33333333-3333-4333-8333-333333333333";
       const tool = "vein_record_entries";
-      const cand = (kinds: Array<{ pass: boolean; scores: number[] } | null>) => ({
+      const cand = (kinds: Array<{ pass: boolean; scores: number[]; verified?: boolean; coarse?: number } | null>) => ({
         employee_id: EMP_A,
         device_id: DEV,
         record_kind: "composed",
