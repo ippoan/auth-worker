@@ -681,6 +681,36 @@ export async function getOtaStatus(env: Env, tenantId: string): Promise<OtaStatu
   };
 }
 
+/** `getVeinStationLog` の結果。成功は recorder の JSON のまま。 */
+export type VeinStationLogResult =
+  | { device_id: string; objects: number; lines: string[]; truncated: boolean }
+  | { error: "recorder_unavailable" }
+  | { error: "recorder_error"; status: number; body: string }
+  | { error: "invalid_response" };
+
+/**
+ * recorder `GET /tenants/:t/device-log` — キオスクが R2 に溜めた Vein Station の診断ログを
+ * 端末・時間 (ms)・語で絞って 1 回取る。`query` は組み立て済みの query string
+ */
+export async function getVeinStationLog(
+  env: Env,
+  tenantId: string,
+  query: URLSearchParams,
+): Promise<VeinStationLogResult> {
+  const res = await recorderFetch(
+    env,
+    `/tenants/${encodeURIComponent(tenantId)}/device-log?${query.toString()}`,
+    { method: "GET" },
+  );
+  if (!res) return { error: "recorder_unavailable" };
+  if (res.status !== 200) {
+    return { error: "recorder_error", status: res.status, body: (await res.text().catch(() => "")).slice(0, 500) };
+  }
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!data || !Array.isArray(data["lines"])) return { error: "invalid_response" };
+  return data as VeinStationLogResult;
+}
+
 /** `sendSerialOta` の結果。`sent` は合図を受け取ったキオスク (と席) の数。 */
 export type SendSerialOtaResult =
   | { sent: number }

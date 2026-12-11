@@ -2023,6 +2023,119 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(rec.calls).toHaveLength(0);
     });
 
+    describe("vein_station_log (診断ログの読み出し)", () => {
+      const LOG = { device_id: "alarm:0123456789abcdef", objects: 1, lines: ["12/11 10:00:00.000 EVT x"], truncated: false };
+      function logRecorder(res: () => Response = () => new Response(JSON.stringify(LOG), { status: 200 })) {
+        return mockRecorder((req) =>
+          req.method === "GET" && req.url.includes(`/tenants/${TENANT_ID}/device-log?`)
+            ? res()
+            : new Response("unexpected", { status: 500 }),
+        );
+      }
+
+      it("tools/list: mcp.read にも出る", async () => {
+        const { env } = envWithKv();
+        const jwt = await googleUserJwt({ scope: "mcp.read" });
+        const res = await handleMcpTools(
+          await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+          env,
+        );
+        const body = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+        expect(body.result.tools.map((t) => t.name)).toContain("vein_station_log");
+      });
+
+      it("既定 30 分・alarm- を alarm: に直して recorder を呼び、返り値はそのまま", async () => {
+        const rec = logRecorder();
+        const env = logEnv(rec.fetcher);
+        const before = Date.now();
+        const r = resultOf(
+          await call(env, "vein_station_log", { device_id: "alarm-0123456789ABCDEF" }, { scope: "mcp.read" }),
+        );
+        expect(r.isError).toBe(false);
+        expect(parsed(r)).toEqual(LOG);
+        const url = new URL(rec.calls[0]!.url);
+        expect(url.searchParams.get("device")).toBe("alarm:0123456789abcdef");
+        const since = Number(url.searchParams.get("since_ms"));
+        expect(since).toBeGreaterThanOrEqual(before - 30 * 60_000);
+        expect(since).toBeLessThanOrEqual(Date.now() - 30 * 60_000);
+        expect(url.searchParams.has("grep")).toBe(false);
+        expect(url.searchParams.has("limit")).toBe(false);
+      });
+
+      it("minutes・grep・limit を渡す", async () => {
+        const rec = logRecorder();
+        const env = logEnv(rec.fetcher);
+        await call(env, "vein_station_log", {
+          device_id: "alarm:0123456789abcdef",
+          minutes: 1440,
+          grep: "FP verify",
+          limit: 50,
+        });
+        const url = new URL(rec.calls[0]!.url);
+        expect(url.searchParams.get("grep")).toBe("FP verify");
+        expect(url.searchParams.get("limit")).toBe("50");
+        expect(Date.now() - Number(url.searchParams.get("since_ms"))).toBeGreaterThanOrEqual(1440 * 60_000);
+      });
+
+      it("入力が不正なら recorder へ届かず error", async () => {
+        const rec = logRecorder();
+        const env = logEnv(rec.fetcher);
+        const bad: Array<Record<string, unknown>> = [
+          {},
+          { device_id: "alarm:xyz" },
+          { device_id: "alarm:0123456789abcdef", minutes: 0 },
+          { device_id: "alarm:0123456789abcdef", minutes: 1441 },
+          { device_id: "alarm:0123456789abcdef", minutes: "30" },
+          { device_id: "alarm:0123456789abcdef", limit: 5001 },
+          { device_id: "alarm:0123456789abcdef", limit: "5" },
+          { device_id: "alarm:0123456789abcdef", grep: 1 },
+        ];
+        for (const args of bad) {
+          const r = resultOf(await call(env, "vein_station_log", args));
+          expect(r.isError, JSON.stringify(args)).toBe(true);
+        }
+        expect(rec.calls).toHaveLength(0);
+      });
+
+      it("recorder の失敗は {error, status, body} で返す", async () => {
+        const args = { device_id: "alarm:0123456789abcdef" };
+        const failing = logEnv(logRecorder(() => new Response('{"error":"invalid_device"}', { status: 400 })).fetcher);
+        expect(parsed(resultOf(await call(failing, "vein_station_log", args)))).toEqual({
+          error: "recorder_error",
+          status: 400,
+          body: '{"error":"invalid_device"}',
+        });
+        const broken = logEnv(logRecorder(() => new Response("not json", { status: 200 })).fetcher);
+        expect(parsed(resultOf(await call(broken, "vein_station_log", args)))).toEqual({ error: "invalid_response" });
+        const unreadable = logEnv(
+          logRecorder(() => {
+            const res = new Response("x", { status: 502 });
+            res.text = () => Promise.reject(new Error("boom"));
+            return res;
+          }).fetcher,
+        );
+        expect(parsed(resultOf(await call(unreadable, "vein_station_log", args)))).toEqual({
+          error: "recorder_error",
+          status: 502,
+          body: "",
+        });
+        expect(parsed(resultOf(await call(logEnv(undefined), "vein_station_log", args)))).toEqual({
+          error: "recorder_unavailable",
+        });
+      });
+
+      it("allowlist 外は拒否 (recorder へ届かない)", async () => {
+        const rec = logRecorder();
+        const env = logEnv(rec.fetcher);
+        const r = resultOf(
+          await call(env, "vein_station_log", { device_id: "alarm:0123456789abcdef" }, { email: "someone-else@example.com" }),
+        );
+        expect(r.isError).toBe(true);
+        expect(r.content[0]!.text).toContain("not_in_allowlist");
+        expect(rec.calls).toHaveLength(0);
+      });
+    });
+
     it("serial: timecard は timecard-station で、device_id 付きで送り、その端末の行を返す", async () => {
       const rec = fwRecorder();
       const env = logEnv(rec.fetcher);
