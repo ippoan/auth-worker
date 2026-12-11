@@ -144,6 +144,11 @@ describe("resolveAlcBinding", () => {
       expect(resolveAlcBinding(path, env, "device", "GET")).toEqual(target);
       expect(resolveAlcBinding(path, env, "internal", "GET")).toBeNull();
     }
+    // 端末ごとの認証の一覧は rpc に GET だけ (画面は prefix の行で届く)
+    expect(resolveAlcBinding("/api/vein/auth-log", env, "rpc", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/auth-log", env, "rpc", "POST")).toBeNull();
+    expect(resolveAlcBinding("/api/vein/auth-log", env, "browser", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/auth-log", env, "internal", "GET")).toBeNull();
     // 他の vein の口は rpc に開けない
     expect(resolveAlcBinding("/api/vein/identify", env, "rpc", "POST")).toBeNull();
   });

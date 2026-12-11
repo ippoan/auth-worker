@@ -2459,6 +2459,72 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(names).toContain("vein_approval_check");
       expect(names).toContain("vein_daily_report");
       expect(names).toContain("vein_record_entries");
+      expect(names).toContain("vein_auth_log");
+    });
+
+    it("vein_auth_log: GET /api/vein/auth-log?day=&device_id= を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
+      const payload = {
+        day: "2026-12-11",
+        device_id: "alarm:0123456789abcdef",
+        entries: [
+          {
+            at: "2026-12-11T00:01:02Z",
+            device_id: "alarm:0123456789abcdef",
+            device_name: "事務所の端末",
+            employee_id: "e-1",
+            employee_name: "山田",
+            module_result: "IDENTIFIED",
+          },
+        ],
+        more: false,
+      };
+      const { env, seen } = veinEnv(okJson(payload));
+      const result = await callDeviceTool(
+        env,
+        { day: "2026-12-11", device_id: "alarm:0123456789abcdef" },
+        { tool: "vein_auth_log" },
+      );
+      expect(result.isError).toBe(false);
+      expect(parsed(result)).toEqual(payload);
+      expect(seen).toHaveLength(1);
+      const u = new URL(seen[0]!.url);
+      expect(u.pathname).toBe("/api/vein/auth-log");
+      expect(u.searchParams.get("day")).toBe("2026-12-11");
+      expect(u.searchParams.get("device_id")).toBe("alarm:0123456789abcdef");
+      expect(seen[0]!.method).toBe("GET");
+      expect(seen[0]!.body).toBe("");
+      expect(seen[0]!.headers.get("X-User-Developer")).toBe("1");
+      expect(seen[0]!.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+      expect(seen[0]!.headers.get("Authorization")).toBeNull();
+    });
+
+    it("vein_auth_log: 引数を省くと query なし (vein の既定 = 今日・全端末)、day だけ・device_id だけも渡す", async () => {
+      const { env, seen } = veinEnv(okJson({ entries: [] }));
+      await callDeviceTool(env, {}, { tool: "vein_auth_log" });
+      await callDeviceTool(env, { day: "2026-12-10" }, { tool: "vein_auth_log" });
+      await callDeviceTool(env, { device_id: "alarm-0a1b" }, { tool: "vein_auth_log" });
+      expect(seen.map((r) => new URL(r.url).search)).toEqual(["", "?day=2026-12-10", "?device_id=alarm-0a1b"]);
+    });
+
+    it("vein_auth_log: 不正な day・device_id は 400 で拒否し、vein へ届かない", async () => {
+      const { env, seen } = veinEnv(okJson({}));
+      for (const day of ["2026/12/11", "today", "", 20261211]) {
+        const bad = await callDeviceTool(env, { day }, { tool: "vein_auth_log" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("day");
+      }
+      for (const device_id of ["a b", "", "x".repeat(65), 5]) {
+        const bad = await callDeviceTool(env, { device_id }, { tool: "vein_auth_log" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("device_id");
+      }
+      expect(seen).toHaveLength(0);
+    });
+
+    it("vein_auth_log: vein の 400 は {error:backend_error, status, body} で返す", async () => {
+      const { env } = veinEnv(() => new Response('{"error":"bad_day"}', { status: 400 }));
+      const r = await callDeviceTool(env, { day: "2099-01-01" }, { tool: "vein_auth_log" });
+      expect(parsed(r)).toEqual({ error: "backend_error", status: 400, body: '{"error":"bad_day"}' });
     });
 
     it("vein_approval_check: GET /api/vein/devices/approval-check を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {

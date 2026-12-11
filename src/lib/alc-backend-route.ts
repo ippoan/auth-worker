@@ -158,6 +158,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 指静脈の日報を見る・テストで送る (MCP `vein_daily_report`、開発者だけ。Refs ippoan/alc-vein-worker#51)。
   { match: "exact", path: "/api/vein/daily-report", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   { match: "exact", path: "/api/vein/daily-report/send", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["POST"] } },
+  // 端末ごとの「何時に誰が認証したか」の一覧 (MCP `vein_auth_log`、開発者の読み取りだけ。管理画面は下の prefix で届く)。
+  { match: "exact", path: "/api/vein/auth-log", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   // 静脈の記録を本ごとに見る (MCP `vein_record_entries`、管理者の読み取りだけ。Refs ippoan/alc-app#745)。
   { match: "exact", path: "/api/vein/record-trims/candidates", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
   { match: "exact", path: "/api/vein/templates/approved", binding: "ALC_VEIN", host: "alc-vein", proxies: ["browser", "device", "rpc"], methods: { rpc: ["GET"] } },
