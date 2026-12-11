@@ -2815,6 +2815,11 @@ describe("POST /mcp/tools — get_device_log", () => {
                   { pass: false, scores: [10, 5, 3] },
                   { pass: false, scores: [0, 0, 0] },
                   null,
+                  // 端末の規則で合えば、厳しい線 (pass) に落ちても ○ (管理画面と同じ)
+                  { pass: false, verified: true, coarse: 43, scores: [59, 74, 80] },
+                  // 端末の規則で合わなければ、pass が true でも ×
+                  { pass: true, verified: false, scores: [50, 50, 70] },
+                  { pass: false, verified: true, scores: [0, 0, 0] },
                 ]),
                 active_trim: { id: "t-1", removed_indexes: [2], created_at: "2026-12-02T00:00:00Z" },
               }),
@@ -2832,7 +2837,7 @@ describe("POST /mcp/tools — get_device_log", () => {
               employee_id: EMP_A,
               record_kind: "composed",
               active_trim: { id: "t-1", removed_indexes: [2], created_at: "2026-12-02T00:00:00Z" },
-              marks: "○×−−",
+              marks: "○×−−○×−",
             },
             {
               employee_id: EMP_B,
