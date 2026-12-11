@@ -20,22 +20,14 @@
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "./index";
-import { listDeviceRecordsByTenant } from "./lib/device";
-import { listTenantAlarmKeys } from "./handlers/alarm-key";
+import { listTenantDeviceLabels } from "./lib/device-labels";
 
 export class DeviceLabelsEntrypoint extends WorkerEntrypoint<Env> {
   /** tenant の端末と Vein Station の鍵の `{ device_id, label }`。引数が不正・失敗なら null。 */
   async labelsInternal(tenantId: string): Promise<Array<{ device_id: string; label: string }> | null> {
     if (typeof tenantId !== "string" || !tenantId) return null;
     try {
-      const devices = (await listDeviceRecordsByTenant(this.env, tenantId, { includeRevoked: true }))
-        .filter((r) => !!r.label)
-        .map((r) => ({ device_id: r.device_id, label: r.label }));
-      const keys = (await listTenantAlarmKeys(this.env, tenantId)).map(({ fingerprint, record }) => ({
-        device_id: `alarm:${fingerprint}`,
-        label: record.label,
-      }));
-      return [...devices, ...keys];
+      return await listTenantDeviceLabels(this.env, tenantId);
     } catch (err) {
       console.error(
         JSON.stringify({ event: "device_labels_rpc_failed", error: err instanceof Error ? err.name : "unknown" }),

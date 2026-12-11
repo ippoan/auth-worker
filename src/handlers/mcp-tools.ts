@@ -71,9 +71,9 @@ import {
   DEVICE_ROLE_HUB,
   DEVICE_ROLE_PRINT,
   DEVICE_ROLE_TIMECARD,
-  listDeviceRecordsByTenant,
 } from "../lib/device";
 import { forwardAlcTenantRequest } from "../lib/alc-tenant-forward";
+import { listTenantDeviceLabels } from "../lib/device-labels";
 import { decryptWithKey } from "../lib/mcp-crypto";
 import { resolveMcpJwtSecret, verifyMcpJwt, type McpJwtPayload } from "../lib/mcp-jwt";
 import {
@@ -1060,7 +1060,7 @@ const TOOLS: ToolDef[] = [
     description:
       "List the devices whose firmware the kiosks of your tenant reported (Vein Station = kind `timecard`, " +
       "CoreS3 = kind `cores3`, connected to a kiosk over USB): the same rows as the admin firmware page " +
-      "(recorder ota-status) with `label` from the device registry added (null when unknown). Use the " +
+      "(recorder ota-status) with `label` added: the device name shown in the admin device list and the finger-vein daily report (device registry and Vein Station keys; null when unknown). Use the " +
       "`device_id` with serial_ota_device. No biometric data or keys. Same allowlist gate as issue_dev_token.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     requiredScope: "mcp.read",
@@ -1073,18 +1073,21 @@ const TOOLS: ToolDef[] = [
       const status = await getOtaStatus(ctx.env, tenantId);
       if ("error" in status) return status;
       // ラベルは飾り: 登録簿が読めなくても一覧は出す (alc-app の loadDeviceLabels と同じ)。
+      // 名前は日報と同じ読み方 (登録簿 + Vein Station の鍵)。ota-status の `alarm-<fp>` は
+      // 鍵の ID `alarm:<fp>` と書き方だけ違うので、引くときだけ揃える (返す device_id はそのまま)。
       let labels: Map<string, string> | null = null;
       try {
-        const records = await listDeviceRecordsByTenant(ctx.env, tenantId);
-        labels = new Map(records.map((r) => [r.device_id, r.label]));
+        const rows = await listTenantDeviceLabels(ctx.env, tenantId);
+        labels = new Map(rows.map((r) => [r.device_id, r.label]));
       } catch {
         labels = null;
       }
+      const labelOf = (id: unknown): string | null => {
+        if (typeof id !== "string" || !labels) return null;
+        return labels.get(id) ?? labels.get(id.replace(/^alarm-/, "alarm:")) ?? null;
+      };
       return {
-        devices: status.devices.map((d) => ({
-          ...d,
-          label: labels?.get(d["device_id"] as string) ?? null,
-        })),
+        devices: status.devices.map((d) => ({ ...d, label: labelOf(d["device_id"]) })),
       };
     },
   },
