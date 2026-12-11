@@ -460,6 +460,7 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     // 登録がモジュールの重複検査で止まったときの管理者への通知 (Refs ippoan/alc-app#745)。
     { method: "POST", path: "/api/vein/enroll-collisions" },
     { method: "POST", path: "/api/vein/enroll-reports" },
+    { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "GET", path: "/api/employees/emp-1" },
     { method: "GET", path: "/api/timecard/punches" },
     { method: "GET", path: "/api/timecard/punches/csv" },
@@ -640,7 +641,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "GET", path: "/api/vein/enroll-collisions" },
       { method: "POST", path: "/api/vein/enroll-collisions/extra" },
       { method: "GET", path: "/api/vein/enroll-reports" },
+      { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "POST", path: "/api/vein/enroll-reports/extra" },
+      { method: "POST", path: "/api/vein/device-sync-reports/extra" },
       { method: "GET", path: "/api/vein/device-exclusions" },
       { method: "POST", path: "/api/vein/device-exclusions" },
       { method: "DELETE", path: "/api/vein/device-exclusions/ex-1" },
@@ -820,6 +823,7 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     // 登録がモジュールの重複検査で止まったときの管理者への通知 (Refs ippoan/alc-app#745)
     { method: "POST", path: "/api/vein/enroll-collisions" },
     { method: "POST", path: "/api/vein/enroll-reports" },
+    { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "POST", path: "/api/employees/lookup" },
     // 運行管理者のダッシュボードの読み取り専用の画面 (オーナー決定 2026-10-31)
     { method: "GET", path: "/api/tenko/dashboard" },
@@ -919,7 +923,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "GET", path: "/api/vein/enroll-collisions" },
       { method: "POST", path: "/api/vein/enroll-collisions/extra" },
       { method: "GET", path: "/api/vein/enroll-reports" },
+      { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "POST", path: "/api/vein/enroll-reports/extra" },
+      { method: "POST", path: "/api/vein/device-sync-reports/extra" },
       { method: "GET", path: "/api/vein/device-exclusions" },
       { method: "POST", path: "/api/vein/device-exclusions" },
       { method: "DELETE", path: "/api/vein/device-exclusions/ex-1" },
@@ -1827,6 +1833,7 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
     // 本人が決まった照合のあとの 1:1 の確かめ (Refs ippoan/alc-app-s3#352)。
     { method: "POST", path: "/api/vein/verify-shot" },
     { method: "POST", path: "/api/vein/enroll-reports" },
+    { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "GET", path: "/api/vein/module-templates" },
     // 運行管理者の照合による承認 (Refs ippoan/alc-app#436)。
     { method: "GET", path: "/api/vein/module-templates/pending" },
@@ -1916,6 +1923,7 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "POST", path: "/api/vein/templates/emp-1/module/devices/study-check/extra" },
       { method: "GET", path: "/api/vein/verify-shot" },
       { method: "GET", path: "/api/vein/enroll-reports" },
+      { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
       { method: "POST", path: "/api/vein/module-templates" },
