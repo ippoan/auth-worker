@@ -632,6 +632,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   },
   // 点呼の営業所と、車両・運行管理者の所属 (管理画面の「点呼の営業所」。判定の点呼の方法を所属で決める)
   // 一覧の GET だけは運行管理者席の鍵にも (IT点呼の画面の遠隔点呼の試験で営業所を選ぶ。device-data-proxy の許可表と対)
+  // IT点呼の席の運行管理者の交代の記録: 登録 (POST) は運行管理者席の鍵 (device-data-proxy の許可表と対)、
+  // 一覧 (GET) は管理画面 (admin) と MCP の tenko_seat_manager_changes (rpc)。admin の判定は alc-tenko-worker
+  { match: "exact", path: "/api/tenko/seat-manager-changes", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device", "rpc"], methods: { browser: ["GET"], device: ["POST"], rpc: ["GET"] } },
   { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET"] } },
   {
     match: "pattern",

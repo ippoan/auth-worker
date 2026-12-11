@@ -1446,6 +1446,71 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "tenko_seat_manager_changes",
+    description:
+      "Read-only. List the handovers of the operation manager (運行管理者) registered at the IT点呼 seats " +
+      "of your tenant: when, at which seat (device) and offices, from whom to whom. Calls alc-tenko-worker " +
+      "GET /api/tenko/seat-manager-changes as the caller (admin only) and returns its JSON as is: " +
+      "`{changes: [{id, device_id, offices: [{id, name}], employee: {id, name, code}, previous_employee " +
+      "(null on the first registration of a seat), method ('code' | 'card' | 'vein'), dev, created_at}]}`, " +
+      "newest first. Optional filters: `office_id` (UUID; seats that belong to that office), `device_id`, " +
+      "`from` / `to` (RFC 3339; from inclusive, to exclusive), `limit` (1-1000, default 200). Errors are " +
+      "returned as `{error, status, body}`; a caller who is not a tenant admin gets `{error: 'forbidden'}`. " +
+      "Nothing is written. Same allowlist gate as issue_dev_token; only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        office_id: { type: "string", description: "Office UUID (tenko_offices)" },
+        device_id: { type: "string", description: "Seat device id (^[A-Za-z0-9:_-]{1,64}$)" },
+        from: { type: "string", description: "RFC 3339 timestamp (inclusive)" },
+        to: { type: "string", description: "RFC 3339 timestamp (exclusive)" },
+        limit: { type: "integer", minimum: 1, maximum: 1000, description: "Max rows (default 200)" },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.read",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const q = new URLSearchParams();
+      const officeId = args["office_id"];
+      if (officeId !== undefined) {
+        if (typeof officeId !== "string" || !CAMERA_ID_RE.test(officeId)) {
+          throw new DevLoginError(400, "office_id must be a UUID");
+        }
+        q.set("office_id", officeId);
+      }
+      const deviceId = args["device_id"];
+      if (deviceId !== undefined) {
+        if (typeof deviceId !== "string" || !SEAT_DEVICE_ID_RE.test(deviceId)) {
+          throw new DevLoginError(400, "device_id must match ^[A-Za-z0-9:_-]{1,64}$");
+        }
+        q.set("device_id", deviceId);
+      }
+      for (const name of ["from", "to"] as const) {
+        const v = args[name];
+        if (v === undefined) continue;
+        if (typeof v !== "string" || !RFC3339_RE.test(v) || Number.isNaN(Date.parse(v))) {
+          throw new DevLoginError(400, `${name} must be an RFC 3339 timestamp`);
+        }
+        q.set(name, v);
+      }
+      const limit = args["limit"];
+      if (limit !== undefined) {
+        if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 1000) {
+          throw new DevLoginError(400, "limit must be an integer 1-1000");
+        }
+        q.set("limit", String(limit));
+      }
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      // 転送先 (alc-tenko-worker) は X-User-Role: admin だけに一覧を返す。本人が admin のときだけ名乗る
+      if (resolved.user.role !== "admin") return { error: "forbidden" };
+      const search = q.toString() === "" ? "" : `?${q.toString()}`;
+      const r = await veinAdminGet(ctx.env, resolved.user, TENKO_SEAT_MANAGER_CHANGES_PATH, search);
+      return r.ok ? r.json : r.error;
+    },
+  },
+  {
     name: "vein_record_entries",
     description:
       "Read-only. Split a person's finger-vein record on a device into its entries (up to 6 captures) " +
@@ -1853,6 +1918,12 @@ async function forwardVeinAuthLog(
 const VEIN_RECORD_TRIM_CANDIDATES_PATH = "/api/vein/record-trims/candidates";
 const VEIN_TEMPLATES_APPROVED_PATH = "/api/vein/templates/approved";
 const VEIN_DEVICE_ID_RE = /^alarm:[0-9a-f]{16}$/;
+/** `tenko_seat_manager_changes` が呼ぶ alc-tenko-worker の口 (`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
+const TENKO_SEAT_MANAGER_CHANGES_PATH = "/api/tenko/seat-manager-changes";
+/** 席の端末 id (alc-migrations 207・247 の CHECK と同じ形) */
+const SEAT_DEVICE_ID_RE = /^[A-Za-z0-9:_-]{1,64}$/;
+/** RFC 3339 の日時 (秒の小数・Z か ±hh:mm) */
+const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 type VeinAdminGet =
   | { ok: true; json: unknown }
