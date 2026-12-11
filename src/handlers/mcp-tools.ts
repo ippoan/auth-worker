@@ -1511,6 +1511,51 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "vein_auth_log",
+    description:
+      "Read-only timecard of finger-vein authentications in your tenant: who authenticated, at what time, " +
+      "on which device, for one day in Japan time (default: today; any day up to today), oldest first. " +
+      "Optional `device_id` limits it to one device (`alarm:<16hex>`; `alarm-<hex>` is accepted). " +
+      "Calls alc-vein-worker GET /vein/auth-log and returns its JSON as is: " +
+      "`{day, device_id, entries: [{at, device_id, device_name, employee_id, employee_name, module_result}], more}` " +
+      "(`at` is UTC; `employee_name` is null when the employee is no longer on the roster; `more: true` " +
+      "when the day has more than 1000 entries). No biometric data and no judgment details are returned. " +
+      "Errors are returned as `{error, status, body}` (`bad_day` / `bad_device_id` 400). Same allowlist " +
+      "gate as issue_dev_token; only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        day: {
+          type: "string",
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+          description: "YYYY-MM-DD in Japan time, up to today; default: today",
+        },
+        device_id: { type: "string", description: "Device id to limit to; omit for every device" },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const day = args["day"];
+      if (day !== undefined && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+        throw new DevLoginError(400, "day must be YYYY-MM-DD");
+      }
+      const deviceId = args["device_id"];
+      if (deviceId !== undefined && (typeof deviceId !== "string" || !/^[A-Za-z0-9:_-]{1,64}$/.test(deviceId))) {
+        throw new DevLoginError(400, "device_id must be 1-64 characters of [A-Za-z0-9:_-]");
+      }
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const query = new URLSearchParams();
+      if (day !== undefined) query.set("day", day);
+      if (deviceId !== undefined) query.set("device_id", deviceId);
+      const qs = query.toString();
+      const search = qs === "" ? "" : `?${qs}`;
+      return forwardVeinAuthLog(ctx.env, resolved.user.tenant_id, "GET", search, undefined, VEIN_AUTH_LOG_PATH);
+    },
+  },
+  {
     name: "vein_record_entries",
     description:
       "Read-only. Split a person's finger-vein record on a device into its entries (up to 6 captures) " +
@@ -1879,9 +1924,11 @@ const VEIN_APPROVAL_CHECK_PATH = "/api/vein/devices/approval-check";
 /** `vein_daily_report` が呼ぶ alc-vein-worker の口 (見る = GET、テストで送る = POST。Refs ippoan/alc-vein-worker#51)。 */
 const VEIN_DAILY_REPORT_PATH = "/api/vein/daily-report";
 const VEIN_DAILY_REPORT_SEND_PATH = "/api/vein/daily-report/send";
+/** `vein_auth_log` が呼ぶ alc-vein-worker の口 (端末ごとの認証の一覧。`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
+const VEIN_AUTH_LOG_PATH = "/api/vein/auth-log";
 
 /**
- * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` / `vein_daily_report` —alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
+ * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` / `vein_daily_report` / `vein_auth_log` —alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
  * `path` を省くと認証ログの口 (GET = 一覧、POST = 判定し直し)。
  * 呼び手 (tool) が許可リストを通したテナントで転送し、vein の JSON をそのまま返す。
  */
