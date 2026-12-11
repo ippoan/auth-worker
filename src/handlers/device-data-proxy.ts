@@ -210,6 +210,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * (氏名はサーバーで引く) だけで、生体データは含まず、サーバーは保存もしない。enroll-collisions と同じく運行管理者席・測定台の鍵にも開ける
  * (登録の画面が同じ composable を使うため)。
  *
+ * 端末が指静脈の記録をモジュールの枠に書き直したことの報告 (`POST /api/vein/device-sync-reports`、Refs ippoan/alc-app#745):
+ * 乗務員・枠・記録の hash と版・書いた時刻だけで、生体データは送らない。管理者の「人ごとのタブ」が「その人の記録が各端末に届いたか」を
+ * 見るのに使う。enroll-reports と同じく運行管理者席・測定台の鍵にも開ける (同期の composable が同じため)。
+ *
  * カードの持ち主の照会 (`POST /api/timecard/cards/lookup`、body に `card_id`、
  * Refs ippoan/alc-app#387)。運転者の端末 (ブラウザ) に USB で繋いだ機体が社員証を読んだとき、
  * 画面が「このカードは誰のものか」をサーバーに引くのに使う。**読み取りだけの照会**で、
@@ -254,6 +258,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/identify$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/employees\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches\/csv$/ },
@@ -455,6 +460,7 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 登録がモジュールの重複検査で止まったときの管理者への通知 (KIOSK_ROUTES の doc)
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/study-check$/ },
@@ -603,6 +609,7 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
