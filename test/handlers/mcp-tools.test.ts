@@ -1557,6 +1557,18 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op: "vein_study_check", args });
     });
 
+    it.each(["vein_study_prune", "vein_relearn_reset"])("%s を送れる (id の枠の覚えを手入れする。管理画面のボタンと同じ)", async (op) => {
+      const { fetcher, calls } = mockRecorder(() => new Response(JSON.stringify({ id: "k-prune", sent: 1 }), { status: 202 }));
+      const args = { id: 11 };
+      expect(parsed(await kiosk(logEnv(fetcher), { device_id: KIOSK, op, args, wait_ms: 0 }))).toEqual({
+        id: "k-prune",
+        device_id: KIOSK,
+        timed_out: true,
+        last: null,
+      });
+      expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op, args });
+    });
+
     it("log_upload を送れる (溜めた行を今すぐ R2 へ上げさせる)", async () => {
       const { fetcher, calls } = mockRecorder(() => new Response(JSON.stringify({ id: "k-log", sent: 1 }), { status: 202 }));
       expect(parsed(await kiosk(logEnv(fetcher), { device_id: KIOSK, op: "log_upload", wait_ms: 0 }))).toEqual({

@@ -121,6 +121,8 @@ const KIOSK_CMD_OPS = [
   "log_upload",
   "vein_add_finger",
   "vein_study_check",
+  "vein_study_prune",
+  "vein_relearn_reset",
 ] as const;
 const GET_LOG_TIMEOUT_MS = 8000;
 /** `ota_device` の進捗ポーリング間隔と全体の待ち時間 (書き込みは数十秒かかる)。 */
@@ -848,7 +850,7 @@ const TOOLS: ToolDef[] = [
       "latest official firmware to the connected finger-vein device over WebSerial, exactly like the screen's " +
       "update button; takes minutes, so it usually times out with `{stage:'updating'}` — read the final " +
       "`{outcome}` (updated / up_to_date / busy / skipped / unsupported / failed) with kiosk_command_result; " +
-      "the page reloads after an update), vein_add_finger {employee_id} (re-enroll that person's finger on this kiosk exactly like the screen's 'add this device's finger' button: 6 captures, saved as this device's record and written to the module; progress `{stage:'place_again', n, total}`; returns `{added}`), vein_study_check {id} (id の枠の覚えを読み、各件が持ち主の指か・他の誰と合うかを返す。書き換えない), log_upload (upload the kiosk's buffered Vein Station lines to the " +
+      "the page reloads after an update), vein_add_finger {employee_id} (re-enroll that person's finger on this kiosk exactly like the screen's 'add this device's finger' button: 6 captures, saved as this device's record and written to the module; progress `{stage:'place_again', n, total}`; returns `{added}`), vein_study_check {id} (id の枠の覚えを読み、各件が持ち主の指か・他の誰と合うかを返す。書き換えない), vein_study_prune {id} (WRITES: id の枠の覚えのうち持ち主の指でない件 (持ち主に合格しない・他の人とも合う) を消す。管理画面の「合わない覚えを消す」と同じ。全部の枠は vein_entries の id ごとに 1 回ずつ。`result: {id, employee_id, kind: clean|rewrote|skip|failed|other, bad?, kept?}`), vein_relearn_reset {id} (WRITES: id の枠を持ち主の記録で書き直し、覚えを 0 に戻す。管理画面の「覚えを消す」と同じ), log_upload (upload the kiosk's buffered Vein Station lines to the " +
       "R2 device-log now with reason `on_demand`, instead of waiting for the 10-minute or no-match upload; " +
       "returns `{uploaded}`). Errors: `kiosk_not_connected` " +
       "(no kiosk subscription in your tenant). A kiosk that is off, not addressed or without Vein Station " +
