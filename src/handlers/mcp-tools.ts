@@ -1570,8 +1570,8 @@ const TOOLS: ToolDef[] = [
       "symbol per entry, the same as the admin record check screen: ○ = self matches the other entries by " +
       "the device's own rule (`self.verified`; `self.pass` only when an older vein worker omits `verified`), " +
       "× = it does not but has scores, − = self scores are all 0 or self is null. The strict line " +
-      "(`self.pass`, the daily report's line) is not used for the marks: it is for checking other people " +
-      "(`partner`, `suggested`). A person whose lookup failed comes back as `{employee_id, error, status?, body?}`. " +
+      "(`self.pass`, the daily report's line) is not used for these marks only; it is still returned as is " +
+      "(`self.pass`, `partner`, `suggested`). A person whose lookup failed comes back as `{employee_id, error, status?, body?}`. " +
       "With `employee_id` it returns the vein worker's JSON as is. `device_id` is required " +
       "(`alarm:<16hex>`; `alarm-<hex>` as used by kiosk_command is accepted). Optional `partner_id` " +
       "(older vein workers answer 400 when it is missing: that error is returned as is) and `pick` " +
@@ -2012,8 +2012,9 @@ async function veinAdminGet(
  * 本 1 つの記号 (管理画面の「記録の本の確認」= alc-app `vein-trim-view.ts` の selfMark と同じ):
  * ○ = 端末の照合と同じ規則 (`verified`) で同じ記録の他の本と合う / × = 合わないが点数あり /
  * − = 点数が全部 0 か self が null。`verified` が無い古い応答だけ `pass` を見る。
- * 厳しい線 (`pass` = 日報の線) は本人の本どうしの○×には使わない — 1 枚と 1 枚の比較では本人の正しい本も
- * 粗い比較で落ちるため。厳しい線は他の人と合っていないか (`partner` / `suggested`) を見る用途だけ。
+ * 厳しい線 (`pass` = 日報の線) は、この記号 (登録の本どうしの○×) にだけ使わない — 1 枚と 1 枚の比較では
+ * 本人の正しい本も粗い比較で落ちるため。厳しい線の他の使いどころ (vein worker の応答の `pass` / `partner` /
+ * `suggested`、認証ログの判定し直し・1:1 の救済・日報の見比べ・育てるときの本人との照合) は変えない。
  */
 function entryMark(entry: unknown): string {
   const self = isObject(entry) ? entry["self"] : null;
