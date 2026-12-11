@@ -435,6 +435,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/in-person-scope$`) },
   // IT点呼の画面の「遠隔点呼の試験」が相手の営業所を選び、その営業所の端末の拠点カメラを出す (一覧の GET だけ。書き込みは開けない)
   { method: "GET", pattern: /^\/api\/tenko\/offices$/ },
+  // IT点呼の受け画面が「この席の運行管理者」を登録したことを交代の記録に残す (席は X-Device-Id。読むのは admin だけ)
+  { method: "POST", pattern: /^\/api\/tenko\/seat-manager-changes$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },
   // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開 (上の doc)

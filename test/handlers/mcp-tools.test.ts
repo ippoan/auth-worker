@@ -2847,6 +2847,109 @@ describe("POST /mcp/tools — get_device_log", () => {
     });
   });
 
+  describe("tenko_seat_manager_changes (IT点呼の席の運行管理者の交代の記録)", () => {
+    const tool = "tenko_seat_manager_changes";
+    const OFFICE = "44444444-4444-4444-8444-444444444444";
+    function tenkoEnv(handler: (req: Request) => Response) {
+      const env = logEnv(mockRecorder(() => new Response("{}", { status: 404 })).fetcher);
+      const seen: Array<{ url: string; method: string; headers: Headers }> = [];
+      env.ALC_TENKO = {
+        fetch: async (input: RequestInfo, init?: RequestInit) => {
+          const req = new Request(input as string, init);
+          seen.push({ url: req.url, method: req.method, headers: req.headers });
+          return handler(req);
+        },
+      } as unknown as Fetcher;
+      globalThis.fetch = vi.fn(async () => internalUserResponse()) as typeof fetch;
+      return { env, seen };
+    }
+
+    it("tools/list に出る", async () => {
+      const { env } = envWithKv();
+      const res = await handleMcpTools(
+        await authedReq(await googleUserJwt(), { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        env,
+      );
+      const body = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+      expect(body.result.tools.map((t) => t.name)).toContain(tool);
+    });
+
+    it("絞り込みを query に載せ、管理者の identity 付きで alc-tenko へ GET し、JSON をそのまま返す", async () => {
+      const payload = { changes: [{ id: "c-1", device_id: "seat-1" }] };
+      const { env, seen } = tenkoEnv(() => new Response(JSON.stringify(payload), { status: 200 }));
+      const r = await callDeviceTool(
+        env,
+        { office_id: OFFICE, device_id: "seat-1", from: "2026-12-01T00:00:00+09:00", to: "2026-12-11T00:00:00Z", limit: 50 },
+        { tool },
+      );
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual(payload);
+      expect(seen).toHaveLength(1);
+      const u = new URL(seen[0]!.url);
+      expect(u.pathname).toBe("/api/tenko/seat-manager-changes");
+      expect(u.searchParams.get("office_id")).toBe(OFFICE);
+      expect(u.searchParams.get("device_id")).toBe("seat-1");
+      expect(u.searchParams.get("from")).toBe("2026-12-01T00:00:00+09:00");
+      expect(u.searchParams.get("to")).toBe("2026-12-11T00:00:00Z");
+      expect(u.searchParams.get("limit")).toBe("50");
+      expect(seen[0]!.method).toBe("GET");
+      expect(seen[0]!.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+      expect(seen[0]!.headers.get("X-User-Role")).toBe("admin");
+      expect(seen[0]!.headers.get("X-User-ID")).toBe("user-uuid-1");
+    });
+
+    it("引数なしは query なし、alc-tenko の失敗は {error, status, body}", async () => {
+      const { env, seen } = tenkoEnv(() => new Response('{"error":"forbidden"}', { status: 403 }));
+      const r = await callDeviceTool(env, {}, { tool });
+      expect(new URL(seen[0]!.url).search).toBe("");
+      expect(parsed(r)).toEqual({ error: "backend_error", status: 403, body: '{"error":"forbidden"}' });
+    });
+
+    it("引数が不正なら alc-tenko へ届かず拒否する", async () => {
+      const { env, seen } = tenkoEnv(() => new Response("{}", { status: 200 }));
+      for (const a of [
+        { office_id: "nope" },
+        { office_id: 1 },
+        { device_id: "a b" },
+        { device_id: 5 },
+        { from: "2026-12-01" },
+        { to: 3 },
+        { from: "2026-13-45T99:99:99Z" },
+        { limit: 0 },
+        { limit: 1001 },
+        { limit: 1.5 },
+        { limit: "10" },
+      ]) {
+        const r = await callDeviceTool(env, a, { tool });
+        expect(r.isError).toBe(true);
+      }
+      expect(seen).toHaveLength(0);
+    });
+
+    it("呼び手が admin でなければ forbidden を返し、alc-tenko へ届かない", async () => {
+      const { env, seen } = tenkoEnv(() => new Response("{}", { status: 200 }));
+      globalThis.fetch = vi.fn(async () => {
+        const res = internalUserResponse();
+        return new Response(JSON.stringify({ ...((await res.json()) as Record<string, unknown>), role: "viewer" }), { status: 200 });
+      }) as typeof fetch;
+      expect(parsed(await callDeviceTool(env, {}, { tool }))).toEqual({ error: "forbidden" });
+      expect(seen).toHaveLength(0);
+    });
+
+    it("allowlist 外の subject は issue_dev_token と同じエラーで拒否 (alc-tenko へ届かない)", async () => {
+      const { env, seen } = tenkoEnv(() => new Response("{}", { status: 200 }));
+      const jwt = await googleUserJwt({ email: "someone-else@example.com" });
+      const res = await handleMcpTools(
+        await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: {} } }),
+        env,
+      );
+      const body = (await res.json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content[0]!.text).toContain("not_in_allowlist");
+      expect(seen).toHaveLength(0);
+    });
+  });
+
   describe("run_cam_clips_auto", () => {
     const CAMERA_ID = "0f4be522-ae22-4903-859d-e16a48b645a1";
     const RC = { tool: "run_cam_clips_auto" };
