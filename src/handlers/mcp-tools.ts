@@ -30,6 +30,8 @@
  *   - `ota_device` (登録済みデバイスへ公式 firmware の OTA、issue #535) も `mcp.write`
  *   - `list_firmware_devices` (キオスクが報告した機体 = Vein Station / CoreS3 の版・更新の状態の一覧に
  *     登録簿のラベルを合わせる。alc-app の /api/firmware/devices と同じ項目) は `mcp.read` + dev-login allowlist
+ *   - `vein_station_log` (キオスクが R2 に溜めた Vein Station のシリアルの行を、端末・時間・語で絞って読む。
+ *     recorder の GET /tenants/:t/device-log) は `mcp.read` + dev-login allowlist
  *   - `serial_ota_device` (Vein Station / CoreS3 の 1 台へシリアル OTA の合図。target は最後の報告の kind から
  *     引き、ota-status が取れなければ送らない。alc-app の /api/firmware/update と同じ) は `mcp.write` +
  *     dev-login allowlist
@@ -59,6 +61,7 @@ import { LINEWORKS_GET_BODY_MAX, resolveLineworksGetTarget } from "../lib/linewo
 import {
   getCommandResult,
   getOtaStatus,
+  getVeinStationLog,
   managedDeviceKind,
   sendDeviceCommand,
   sendKioskCommand,
@@ -1079,6 +1082,71 @@ const TOOLS: ToolDef[] = [
           label: labels?.get(d["device_id"] as string) ?? null,
         })),
       };
+    },
+  },
+  {
+    name: "vein_station_log",
+    description:
+      "Read the serial log lines of one Vein Station (finger-vein device connected to a kiosk over USB) " +
+      "that the kiosk uploaded for your tenant, filtered by time range and a substring. Lines are sorted " +
+      "by time without duplicates, each prefixed with the JST date `MM/DD ` (then `HH:MM:SS.mmm`). " +
+      "Returns `{device_id, objects, lines, truncated}`; `truncated` = more lines than `limit` or more " +
+      "than 200 stored chunks in range (the newest are kept). Errors are returned as `{error, status?, body?}`: " +
+      "`recorder_unavailable`, `recorder_error` (e.g. 400 invalid_device), `invalid_response`. " +
+      "Read-only. Same allowlist gate as issue_dev_token.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        device_id: {
+          type: "string",
+          pattern: "^alarm[:-][0-9a-fA-F]{16}$",
+          description: "Device id from list_firmware_devices (alarm:<16 hex> or alarm-<16 hex>)",
+        },
+        minutes: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1440,
+          description: "How far back to read, in minutes (default 30, max 1440)",
+        },
+        grep: { type: "string", description: "Only lines containing this text (case-sensitive substring)" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 5000,
+          description: "Max lines to return, newest kept (default 2000, max 5000)",
+        },
+      },
+      required: ["device_id"],
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.read",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const rawId = asString(args["device_id"]);
+      const idMatch = rawId?.match(/^alarm[:-]([0-9a-fA-F]{16})$/);
+      if (!idMatch) throw new DevLoginError(400, "device_id must be alarm:<16 hex> or alarm-<16 hex>");
+      const minutes = args["minutes"] ?? 30;
+      if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+        throw new DevLoginError(400, "minutes must be an integer 1..1440");
+      }
+      const limit = args["limit"];
+      if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 5000)) {
+        throw new DevLoginError(400, "limit must be an integer 1..5000");
+      }
+      const grep = args["grep"];
+      if (grep !== undefined && typeof grep !== "string") throw new DevLoginError(400, "grep must be a string");
+
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const tenantId = resolved.user.tenant_id;
+
+      const query = new URLSearchParams({
+        device: `alarm:${idMatch[1]!.toLowerCase()}`,
+        since_ms: String(Date.now() - minutes * 60_000),
+      });
+      if (grep) query.set("grep", grep);
+      if (limit !== undefined) query.set("limit", String(limit));
+      return await getVeinStationLog(ctx.env, tenantId, query);
     },
   },
   {
