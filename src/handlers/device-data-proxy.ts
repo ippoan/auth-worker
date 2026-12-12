@@ -209,6 +209,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 終わっても、端末が alc-vein-worker に管理者へのメールを 1 通送らせる。本文は結果・枚ごとの判定・似ていた相手の乗務員 ID
  * (氏名はサーバーで引く) だけで、生体データは含まず、サーバーは保存もしない。enroll-collisions と同じく運行管理者席・測定台の鍵にも開ける
  * (登録の画面が同じ composable を使うため)。
+ * 同じ path の `GET /api/vein/enroll-reports?employee_id=<uuid>&limit=<1..50>` (Refs ippoan/alc-app-s3#390) は、端末の画面の
+ * 「指静脈の診断」が、その人の 24 時間以内の登録の失敗の履歴 (結果・点数など) を読む口。撮影は返さない。端末の前に居る人なら
+ * 誰でも見られる・どの会社でも、がオーナー決定で、認証ログ (`vein_auth_log_tenants`) のテナントの一覧では絞らない。
+ * 読むのは鍵のテナントの行だけ (alc-vein-worker は tenant ヘッダーを信じる)。3 つの鍵 (キオスク・運行管理者席・測定台) に開ける。
  *
  * 端末が指静脈の記録をモジュールの枠に書き直したことの報告 (`POST /api/vein/device-sync-reports`、Refs ippoan/alc-app#745):
  * 乗務員・枠・記録の hash と版・書いた時刻だけで、生体データは送らない。管理者の「人ごとのタブ」が「その人の記録が各端末に届いたか」を
@@ -258,6 +262,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/identify$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
+  { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/employees\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches$/ },
@@ -345,7 +351,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * 到達面ではない。開くのは読み取りの GET 2 本と、席の機体で撮った記録の追加
  * (`PUT /api/vein/templates/{employee_id}/module/devices`)・照合が通った後の入れ替え
  * (`POST …/module/devices/rotate`)・枠の覚えの照らし合わせ (`POST …/module/devices/study-check`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
- * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`) だけ (両端固定)。
+ * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`)・
+ * 指静脈の診断の登録の失敗の履歴 (`GET /api/vein/enroll-reports`。理由は `KIOSK_ROUTES` の doc) だけ (両端固定)。
  * 照合 (`POST /api/vein/identify`) は開けない。
  *
  * **席の画面の「未承認の指静脈」(オーナー決定 2026-12-02)**: 運行管理者の画面のハンバーガーから、運行管理者が
@@ -462,6 +469,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 登録がモジュールの重複検査で止まったときの管理者への通知 (KIOSK_ROUTES の doc)
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
+  { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
@@ -611,6 +620,8 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
+  { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
