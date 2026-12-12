@@ -149,6 +149,12 @@ describe("resolveAlcBinding", () => {
     expect(resolveAlcBinding("/api/vein/auth-log", env, "rpc", "POST")).toBeNull();
     expect(resolveAlcBinding("/api/vein/auth-log", env, "browser", "GET")).toEqual(target);
     expect(resolveAlcBinding("/api/vein/auth-log", env, "internal", "GET")).toBeNull();
+    // 診断の「結果を送信」の結果は rpc に GET だけ。端末の POST は届く (method は device-data-proxy の表で絞る)
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "rpc", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "rpc", "POST")).toBeNull();
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "device", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "browser", "GET")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "internal", "POST")).toBeNull();
     // 他の vein の口は rpc に開けない
     expect(resolveAlcBinding("/api/vein/identify", env, "rpc", "POST")).toBeNull();
   });

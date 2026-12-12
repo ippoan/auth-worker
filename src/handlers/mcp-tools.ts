@@ -1559,6 +1559,46 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "vein_diagnosis_reports",
+    description:
+      "Read-only. Finger-vein diagnosis results that a device sent with the diagnosis screen's 'send result' " +
+      "button (last 24 hours, newest first): each attempt's score, the comparison against each entry of the " +
+      "person's record, the top 10 candidates, and the raw CAPLOG / MATCHLOG lines. Use it to suggest whether " +
+      "the finger is not inserted deep enough or is too thick and another finger should be enrolled. " +
+      "Optional `employee_id` (UUID) limits it to one person; optional `limit` (1-50). Calls alc-vein-worker " +
+      "GET /vein/diagnosis-reports and returns its JSON as is. The captures (biometric data) are never returned. " +
+      "Errors are returned as `{error, status, body}`. Same allowlist gate as issue_dev_token; only the " +
+      "caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        employee_id: { type: "string", description: "Employee UUID; omit for every person" },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Reports to return (vein worker's default when omitted)" },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const employeeId = args["employee_id"];
+      if (employeeId !== undefined && (typeof employeeId !== "string" || !CAMERA_ID_RE.test(employeeId))) {
+        throw new DevLoginError(400, "employee_id must be a UUID");
+      }
+      const limit = args["limit"];
+      if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 50)) {
+        throw new DevLoginError(400, "limit must be an integer between 1 and 50");
+      }
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const query = new URLSearchParams();
+      if (employeeId !== undefined) query.set("employee_id", employeeId);
+      if (limit !== undefined) query.set("limit", String(limit));
+      const qs = query.toString();
+      const search = qs === "" ? "" : `?${qs}`;
+      return forwardVeinAuthLog(ctx.env, resolved.user.tenant_id, "GET", search, undefined, VEIN_DIAGNOSIS_REPORTS_PATH);
+    },
+  },
+  {
     name: "vein_record_entries",
     description:
       "Read-only. Split a person's finger-vein record on a device into its entries (up to 6 captures) " +
@@ -1932,9 +1972,11 @@ const VEIN_DAILY_REPORT_PATH = "/api/vein/daily-report";
 const VEIN_DAILY_REPORT_SEND_PATH = "/api/vein/daily-report/send";
 /** `vein_auth_log` が呼ぶ alc-vein-worker の口 (端末ごとの認証の一覧。`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
 const VEIN_AUTH_LOG_PATH = "/api/vein/auth-log";
+/** `vein_diagnosis_reports` が呼ぶ alc-vein-worker の口 (診断の「結果を送信」の結果。`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
+const VEIN_DIAGNOSIS_REPORTS_PATH = "/api/vein/diagnosis-reports";
 
 /**
- * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` / `vein_daily_report` / `vein_auth_log` —alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
+ * `vein_auth_shots` / `vein_auth_rejudge` / `vein_approval_check` / `vein_daily_report` / `vein_auth_log` / `vein_diagnosis_reports` —alc-vein-worker の開発者だけの口 (`X-User-Developer: 1`)。
  * `path` を省くと認証ログの口 (GET = 一覧、POST = 判定し直し)。
  * 呼び手 (tool) が許可リストを通したテナントで転送し、vein の JSON をそのまま返す。
  */

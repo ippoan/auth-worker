@@ -2486,6 +2486,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(names).toContain("vein_daily_report");
       expect(names).toContain("vein_record_entries");
       expect(names).toContain("vein_auth_log");
+      expect(names).toContain("vein_diagnosis_reports");
     });
 
     it("vein_auth_log: GET /api/vein/auth-log?day=&device_id= を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
@@ -2551,6 +2552,51 @@ describe("POST /mcp/tools — get_device_log", () => {
       const { env } = veinEnv(() => new Response('{"error":"bad_day"}', { status: 400 }));
       const r = await callDeviceTool(env, { day: "2099-01-01" }, { tool: "vein_auth_log" });
       expect(parsed(r)).toEqual({ error: "backend_error", status: 400, body: '{"error":"bad_day"}' });
+    });
+
+    it("vein_diagnosis_reports: GET /api/vein/diagnosis-reports?employee_id=&limit= を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
+      const EMP = "22222222-2222-2222-2222-222222222222";
+      const payload = { reports: [{ employee_id: EMP, attempts: [{ score: 0.5 }], top10: [], caplog: [], matchlog: [] }] };
+      const { env, seen } = veinEnv(okJson(payload));
+      const result = await callDeviceTool(env, { employee_id: EMP, limit: 5 }, { tool: "vein_diagnosis_reports" });
+      expect(result.isError).toBe(false);
+      expect(parsed(result)).toEqual(payload);
+      expect(seen).toHaveLength(1);
+      const u = new URL(seen[0]!.url);
+      expect(u.pathname).toBe("/api/vein/diagnosis-reports");
+      expect(u.searchParams.get("employee_id")).toBe(EMP);
+      expect(u.searchParams.get("limit")).toBe("5");
+      expect(seen[0]!.method).toBe("GET");
+      expect(seen[0]!.headers.get("X-User-Developer")).toBe("1");
+      expect(seen[0]!.headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+    });
+
+    it("vein_diagnosis_reports: 引数を省くと query なし (vein の既定)、limit だけも渡す", async () => {
+      const { env, seen } = veinEnv(okJson({ reports: [] }));
+      await callDeviceTool(env, {}, { tool: "vein_diagnosis_reports" });
+      await callDeviceTool(env, { limit: 50 }, { tool: "vein_diagnosis_reports" });
+      expect(seen.map((r) => new URL(r.url).search)).toEqual(["", "?limit=50"]);
+    });
+
+    it("vein_diagnosis_reports: 不正な employee_id・範囲外の limit は 400 で拒否し、vein へ届かない", async () => {
+      const { env, seen } = veinEnv(okJson({}));
+      for (const employee_id of ["not-a-uuid", "", 5]) {
+        const bad = await callDeviceTool(env, { employee_id }, { tool: "vein_diagnosis_reports" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("employee_id");
+      }
+      for (const limit of [0, 51, 1.5, "10"]) {
+        const bad = await callDeviceTool(env, { limit }, { tool: "vein_diagnosis_reports" });
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0]!.text).toContain("limit");
+      }
+      expect(seen).toHaveLength(0);
+    });
+
+    it("vein_diagnosis_reports: vein の 403 は {error:backend_error, status, body} で返す", async () => {
+      const { env } = veinEnv(() => new Response('{"error":"developer_only"}', { status: 403 }));
+      const r = await callDeviceTool(env, {}, { tool: "vein_diagnosis_reports" });
+      expect(parsed(r)).toEqual({ error: "backend_error", status: 403, body: '{"error":"developer_only"}' });
     });
 
     it("vein_approval_check: GET /api/vein/devices/approval-check を呼び手のテナントと X-User-Developer 付きで転送し、JSON をそのまま返す", async () => {
@@ -2906,7 +2952,7 @@ describe("POST /mcp/tools — get_device_log", () => {
       });
     });
 
-    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check", "vein_daily_report", "vein_record_entries"]) {
+    for (const tool of ["vein_auth_shots", "vein_auth_rejudge", "vein_approval_check", "vein_daily_report", "vein_record_entries", "vein_diagnosis_reports"]) {
       it(`${tool}: allowlist 外の subject は issue_dev_token と同じエラーで拒否 (vein へ届かない)`, async () => {
         const { env, seen } = veinEnv(okJson({}));
         const jwt = await googleUserJwt({ email: "someone-else@example.com" });
