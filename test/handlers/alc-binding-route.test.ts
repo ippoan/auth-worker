@@ -155,6 +155,10 @@ describe("resolveAlcBinding", () => {
     expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "device", "POST")).toEqual(target);
     expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "browser", "GET")).toEqual(target);
     expect(resolveAlcBinding("/api/vein/diagnosis-reports", env, "internal", "POST")).toBeNull();
+    // 記録の置き換えは exact 行に食われず (完全一致)、prefix 行で端末の POST が届く。rpc には開かない
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports/replace", env, "device", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports/replace", env, "browser", "POST")).toEqual(target);
+    expect(resolveAlcBinding("/api/vein/diagnosis-reports/replace", env, "rpc", "POST")).toBeNull();
     // 他の vein の口は rpc に開けない
     expect(resolveAlcBinding("/api/vein/identify", env, "rpc", "POST")).toBeNull();
   });
