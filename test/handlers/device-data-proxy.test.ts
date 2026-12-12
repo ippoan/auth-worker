@@ -462,6 +462,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "POST", path: "/api/vein/enroll-reports" },
     // 指静脈の診断の登録の失敗の履歴 (読み取り。Refs ippoan/alc-app-s3#390)。
     { method: "GET", path: "/api/vein/enroll-reports" },
+    // 指静脈の診断の「結果を送信」(書くだけ。Refs ippoan/alc-app-s3#390)。
+    { method: "POST", path: "/api/vein/diagnosis-reports" },
     { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "GET", path: "/api/employees/emp-1" },
     { method: "GET", path: "/api/timecard/punches" },
@@ -644,6 +646,10 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "POST", path: "/api/vein/enroll-collisions/extra" },
       { method: "PUT", path: "/api/vein/enroll-reports" },
       { method: "GET", path: "/api/vein/enroll-reports/extra" },
+      // 診断の結果の送信は POST だけ。GET (テナント全体の点数) は開発者の MCP 用で端末に開けない (Refs ippoan/alc-app-s3#390)。
+      { method: "GET", path: "/api/vein/diagnosis-reports" },
+      { method: "PUT", path: "/api/vein/diagnosis-reports" },
+      { method: "POST", path: "/api/vein/diagnosis-reports/extra" },
       { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "POST", path: "/api/vein/enroll-reports/extra" },
       { method: "POST", path: "/api/vein/device-sync-reports/extra" },
@@ -828,6 +834,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: "/api/vein/enroll-reports" },
     // 指静脈の診断の登録の失敗の履歴 (読み取り。Refs ippoan/alc-app-s3#390)。
     { method: "GET", path: "/api/vein/enroll-reports" },
+    // 指静脈の診断の「結果を送信」(書くだけ。Refs ippoan/alc-app-s3#390)。
+    { method: "POST", path: "/api/vein/diagnosis-reports" },
     { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "POST", path: "/api/employees/lookup" },
     // 運行管理者のダッシュボードの読み取り専用の画面 (オーナー決定 2026-10-31)
@@ -929,6 +937,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "POST", path: "/api/vein/enroll-collisions/extra" },
       { method: "PUT", path: "/api/vein/enroll-reports" },
       { method: "GET", path: "/api/vein/enroll-reports/extra" },
+      // 診断の結果の送信は POST だけ。GET (テナント全体の点数) は開発者の MCP 用で端末に開けない (Refs ippoan/alc-app-s3#390)。
+      { method: "GET", path: "/api/vein/diagnosis-reports" },
+      { method: "PUT", path: "/api/vein/diagnosis-reports" },
+      { method: "POST", path: "/api/vein/diagnosis-reports/extra" },
       { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "POST", path: "/api/vein/enroll-reports/extra" },
       { method: "POST", path: "/api/vein/device-sync-reports/extra" },
@@ -1841,6 +1853,8 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
     { method: "POST", path: "/api/vein/enroll-reports" },
     // 指静脈の診断の登録の失敗の履歴 (読み取り。Refs ippoan/alc-app-s3#390)。
     { method: "GET", path: "/api/vein/enroll-reports" },
+    // 指静脈の診断の「結果を送信」(書くだけ。Refs ippoan/alc-app-s3#390)。
+    { method: "POST", path: "/api/vein/diagnosis-reports" },
     { method: "POST", path: "/api/vein/device-sync-reports" },
     { method: "GET", path: "/api/vein/module-templates" },
     // 運行管理者の照合による承認 (Refs ippoan/alc-app#436)。
@@ -1932,6 +1946,10 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "GET", path: "/api/vein/verify-shot" },
       { method: "PUT", path: "/api/vein/enroll-reports" },
       { method: "GET", path: "/api/vein/enroll-reports/extra" },
+      // 診断の結果の送信は POST だけ。GET (テナント全体の点数) は開発者の MCP 用で端末に開けない (Refs ippoan/alc-app-s3#390)。
+      { method: "GET", path: "/api/vein/diagnosis-reports" },
+      { method: "PUT", path: "/api/vein/diagnosis-reports" },
+      { method: "POST", path: "/api/vein/diagnosis-reports/extra" },
       { method: "GET", path: "/api/vein/device-sync-reports" },
       { method: "PUT", path: "/api/vein/verify-shot" },
       { method: "POST", path: "/api/vein/verify-shot/extra" },
@@ -2752,4 +2770,48 @@ describe("指静脈の診断の登録の失敗の履歴 GET /api/vein/enroll-rep
     expect((await handleDeviceDataProxy(req(PATH + QUERY, { method: "GET" }), env())).status).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
+
+describe("指静脈の診断の結果の送信 POST /api/vein/diagnosis-reports (Refs ippoan/alc-app-s3#390)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+  const PATH = "/device-data-proxy/api/vein/diagnosis-reports";
+  const tokenFor = (role: string) =>
+    signTestJwt({ sub: "device-x", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+  function okFetch() {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+  const call = async (role: string, method: string, path = PATH) =>
+    handleDeviceDataProxy(
+      req(path, {
+        method,
+        token: await tokenFor(role),
+        headers: { "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify({ attempts: [] }),
+      }),
+      env(),
+    );
+
+  for (const role of [DEVICE_ROLE_KIOSK, DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION]) {
+    it(`${role}: POST は body を付けて alc-vein-worker 側の口へ forward する`, async () => {
+      const fetchMock = okFetch();
+      const res = await call(role, "POST");
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(String(url)).toBe("https://alc-api.test.example/api/vein/diagnosis-reports");
+      expect(init?.method).toBe("POST");
+    });
+    it(`${role}: GET (テナント全体の点数) は端末の鍵に開けない。PUT・語尾の余りも通さない`, async () => {
+      const fetchMock = okFetch();
+      expect((await call(role, "GET")).status).toBe(403);
+      expect((await call(role, "PUT")).status).toBe(403);
+      expect((await call(role, "POST", `${PATH}/extra`)).status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
 });

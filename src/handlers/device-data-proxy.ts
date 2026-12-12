@@ -214,6 +214,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 誰でも見られる・どの会社でも、がオーナー決定で、認証ログ (`vein_auth_log_tenants`) のテナントの一覧では絞らない。
  * 読むのは鍵のテナントの行だけ (alc-vein-worker は tenant ヘッダーを信じる)。3 つの鍵 (キオスク・運行管理者席・測定台) に開ける。
  *
+ * 指静脈の診断の結果の送信 (`POST /api/vein/diagnosis-reports`、Refs ippoan/alc-app-s3#390): 診断の画面の「結果を送信」で、
+ * 各回の点数・記録の各枚との比べ・CAPLOG / MATCHLOG の行を alc-vein-worker に預ける (撮影は含まない。R2 に 1 日)。書くだけの口で、
+ * 同じ path の GET (テナント全体の点数を返す) は開発者の MCP 用で、**端末の鍵には開けない**。3 つの鍵に開ける (診断の画面が同じため)。
+ *
  * 端末が指静脈の記録をモジュールの枠に書き直したことの報告 (`POST /api/vein/device-sync-reports`、Refs ippoan/alc-app#745):
  * 乗務員・枠・記録の hash と版・書いた時刻だけで、生体データは送らない。管理者の「人ごとのタブ」が「その人の記録が各端末に届いたか」を
  * 見るのに使う。enroll-reports と同じく運行管理者席・測定台の鍵にも開ける (同期の composable が同じため)。
@@ -264,6 +268,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/employees\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches$/ },
@@ -352,7 +358,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`PUT /api/vein/templates/{employee_id}/module/devices`)・照合が通った後の入れ替え
  * (`POST …/module/devices/rotate`)・枠の覚えの照らし合わせ (`POST …/module/devices/study-check`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
  * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`)・
- * 指静脈の診断の登録の失敗の履歴 (`GET /api/vein/enroll-reports`。理由は `KIOSK_ROUTES` の doc) だけ (両端固定)。
+ * 指静脈の診断の登録の失敗の履歴 (`GET /api/vein/enroll-reports`。理由は `KIOSK_ROUTES` の doc)・
+ * 診断の結果の送信 (`POST /api/vein/diagnosis-reports`。書くだけで GET は開けない。理由は `KIOSK_ROUTES` の doc) だけ (両端固定)。
  * 照合 (`POST /api/vein/identify`) は開けない。
  *
  * **席の画面の「未承認の指静脈」(オーナー決定 2026-12-02)**: 運行管理者の画面のハンバーガーから、運行管理者が
@@ -471,6 +478,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
@@ -601,6 +610,9 @@ const DEV_EXTRA_GET_ROUTES: ReadonlyMap<string, ReadonlyArray<RegExp>> = new Map
  * **`GET /api/measurements/bp-count` (乗務員の有効時間内の血圧の数) も入れる** (Refs ippoan/alc-app#676)。
  * 静脈認証が通った直後に問い、2 回に達していれば測定に進ませない (保存の 422 は残る)。返すのは数と有効時間だけ。
  * キオスクは既存の `GET /api/measurements/{id}` の行 (`[^/]+`) が同じ path に当たる。
+ *
+ * **指静脈の診断の結果の送信 (`POST /api/vein/diagnosis-reports`) も入れる** (Refs ippoan/alc-app-s3#390)。書くだけで、
+ * 同じ path の GET (テナント全体の点数) は開発者の MCP 用なので入れない。理由は `KIOSK_ROUTES` の doc。
  */
 const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
@@ -622,6 +634,8 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
+  // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
