@@ -217,6 +217,8 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 指静脈の診断の結果の送信 (`POST /api/vein/diagnosis-reports`、Refs ippoan/alc-app-s3#390): 診断の画面の「結果を送信」で、
  * 各回の点数・記録の各枚との比べ・CAPLOG / MATCHLOG の行を alc-vein-worker に預ける (撮影は含まない。R2 に 1 日)。書くだけの口で、
  * 同じ path の GET (テナント全体の点数を返す) は開発者の MCP 用で、**端末の鍵には開けない**。3 つの鍵に開ける (診断の画面が同じため)。
+ * 記録の置き換え (`POST /api/vein/diagnosis-reports/replace`、同 #390): 診断の結果から、記録の弱い 1 枚を診断の撮影で置き換える
+ * 提案と実行。alc-vein-worker が「その端末が送った診断だけ」に縛る。3 つの鍵に開ける。
  *
  * 端末が指静脈の記録をモジュールの枠に書き直したことの報告 (`POST /api/vein/device-sync-reports`、Refs ippoan/alc-app#745):
  * 乗務員・枠・記録の hash と版・書いた時刻だけで、生体データは送らない。管理者の「人ごとのタブ」が「その人の記録が各端末に届いたか」を
@@ -270,6 +272,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
   { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
+  // 診断の撮影で記録の弱い 1 枚を置き換える提案と実行 (worker 側で「その端末が送った診断だけ」に縛る。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports\/replace$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/employees\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/timecard\/punches$/ },
@@ -359,7 +363,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`POST …/module/devices/rotate`)・枠の覚えの照らし合わせ (`POST …/module/devices/study-check`)・認証ログ (`POST /api/vein/auth-shots` / `GET /api/vein/auth-log/enabled`。
  * 理由はどれも `KIOSK_ROUTES` の doc)・本人が決まった照合の 1:1 の確かめ (`POST /api/vein/verify-shot`)・
  * 指静脈の診断の登録の失敗の履歴 (`GET /api/vein/enroll-reports`。理由は `KIOSK_ROUTES` の doc)・
- * 診断の結果の送信 (`POST /api/vein/diagnosis-reports`。書くだけで GET は開けない。理由は `KIOSK_ROUTES` の doc) だけ (両端固定)。
+ * 診断の結果の送信 (`POST /api/vein/diagnosis-reports`。書くだけで GET は開けない。理由は `KIOSK_ROUTES` の doc)・
+ * 記録の置き換えの提案と実行 (`POST /api/vein/diagnosis-reports/replace`。理由は `KIOSK_ROUTES` の doc) だけ (両端固定)。
  * 照合 (`POST /api/vein/identify`) は開けない。
  *
  * **席の画面の「未承認の指静脈」(オーナー決定 2026-12-02)**: 運行管理者の画面のハンバーガーから、運行管理者が
@@ -480,6 +485,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
   { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
+  // 診断の撮影で記録の弱い 1 枚を置き換える提案と実行 (worker 側で「その端末が送った診断だけ」に縛る。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports\/replace$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/module\/devices\/rotate$/ },
@@ -613,6 +620,7 @@ const DEV_EXTRA_GET_ROUTES: ReadonlyMap<string, ReadonlyArray<RegExp>> = new Map
  *
  * **指静脈の診断の結果の送信 (`POST /api/vein/diagnosis-reports`) も入れる** (Refs ippoan/alc-app-s3#390)。書くだけで、
  * 同じ path の GET (テナント全体の点数) は開発者の MCP 用なので入れない。理由は `KIOSK_ROUTES` の doc。
+ * 記録の置き換えの提案と実行 (`POST /api/vein/diagnosis-reports/replace`) も同じ理由で入れる。
  */
 const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
@@ -636,6 +644,8 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「結果を送信」(書くだけ。GET は開けない。KIOSK_ROUTES の doc)
   { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports$/ },
+  // 診断の撮影で記録の弱い 1 枚を置き換える提案と実行 (worker 側で「その端末が送った診断だけ」に縛る。KIOSK_ROUTES の doc)
+  { method: "POST", pattern: /^\/api\/vein\/diagnosis-reports\/replace$/ },
   { method: "POST", pattern: /^\/api\/vein\/device-sync-reports$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
