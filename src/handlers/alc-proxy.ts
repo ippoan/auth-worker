@@ -103,17 +103,19 @@ const DEV_AXIS_WRITABLE: readonly string[] = ["/api/tenko/schedules"];
 
 /**
  * `DEV_AXIS_WRITABLE` の prefix 規則では書けない、method と path の完全一致で開ける口。
- * 点呼の取り消し (運行管理者の画面の「期限超過スケジュール」の「取消」、点呼が始まった予定) は
- * `POST /api/tenko/sessions/{uuid}/cancel` だけを開ける。`/api/tenko/sessions` を prefix で載せると
- * 判定・再開・中断まで通るため表には入れない (ユーザー決定「見るだけでよい」)。点呼の口
- * (alc-measurements-worker) は `X-Device-Dev` で開発の軸を分け、RLS (alc-migrations 153) が
- * 軸をまたぐ書き込みを断る (ユーザー指示 2026-12-13「開発の予定消せるようにして」。Refs ippoan/alc-app#983)
+ * 点呼の取り消し (運行管理者の画面の「期限超過スケジュール」の「取消」、点呼が始まった予定。
+ * ユーザー指示 2026-12-13「開発の予定消せるようにして」) と、点呼タブの「中断」「再開」
+ * (要件 11・12 を開発用の端末で確かめるため。ユーザー決定 2026-12-14「開ける」) の
+ * `POST /api/tenko/sessions/{uuid}/(cancel|interrupt|resume)` だけを開ける。判定 (`judgment`)・
+ * 本人の再開 (`self-resume`)・遠隔への切り替え (`escalate-remote`) は開けないので、
+ * `/api/tenko/sessions` を prefix で載せない。点呼の口 (alc-measurements-worker) は `X-Device-Dev` で
+ * 開発の軸を分け、RLS (alc-migrations 153) が軸をまたぐ書き込みを断る (Refs ippoan/alc-app#983)
  */
 const DEV_AXIS_WRITABLE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   // id の形は転送先の表 (`lib/alc-backend-route.ts` の `/api/tenko/sessions/{uuid}/(cancel|…)`) と揃える
   {
     method: "POST",
-    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/cancel$/i,
+    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(cancel|interrupt|resume)$/i,
   },
 ];
 
@@ -244,9 +246,10 @@ export async function handleAlcProxy(request: Request, env: Env): Promise<Respon
   // 判定はここだけ (画面の出し分けは信用しない)。開発者でない session の `X-Dev-Axis` は黙って無視する。
   // 開発の軸は読むだけ: `X-Device-Dev` を読まない backend へ書き込みが渡ると、画面は「開発用」なのに
   // 本番の行に入るため 403 で止める (開発の軸への書き込みは、権限を絞った開発用の端末の鍵だけ)。
-  // 例外は isDevAxisWritable (点呼の予定と点呼の取り消し) だけ: 予定の口は `X-Device-Dev` を `set_device_dev` で受けて
-  // 開発の軸を分けて持ち、RLS (alc-migrations 153 の `is_dev`) が軸をまたぐ読み書きを断るので、
-  // 開発用の予定として書ける (ユーザー決定 2026-12-13「開発用の予定を作りたい」。Refs ippoan/alc-app#983)
+  // 例外は isDevAxisWritable (点呼の予定と、点呼の取り消し・中断・再開。判定は開けない) だけ: これらの口は
+  // `X-Device-Dev` を `set_device_dev` で受けて開発の軸を分けて持ち、RLS (alc-migrations 153 の `is_dev`) が
+  // 軸をまたぐ読み書きを断るので、開発用の記録にしか効かない (ユーザー決定 2026-12-13「開発用の予定を作りたい」・
+  // 2026-12-14 中断・再開も「開ける」。Refs ippoan/alc-app#983)
   if (developer && request.headers.get("x-dev-axis") === "1") {
     if (!isSafeMethod(request.method) && !isDevAxisWritable(request.method, backendPath)) {
       return jsonError(403, "dev_axis_read_only");
