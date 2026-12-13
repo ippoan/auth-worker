@@ -27,5 +27,6 @@ auth-client は `.vue` ソースファイルをそのまま ship する（ビル
 
 - **ロールの持ち主は alc-auth-worker** (`ALC_AUTH`)。ロール = 権限の集合で、user を返す内部口 (upsert-google / upsert-lineworks / upsert-line / by-line-id) が展開済みの `permissions` を返す (admin は `["*"]`、休暇申請ロールは `["leave.use"]`)。auth-worker はロールを保存しない (Refs ohishi-exp/rust-leave-worker#1)
 - ログインの callback が `createAccessToken` で JWT の claim `perms` に写す (空なら key ごと省略。dev token には載らない)。下流へは `alc-proxy.ts` だけが、検証済み JWT の `perms` から `X-User-Permissions` (空白区切り、形に合わない値は捨てる) を作って渡す。admin-proxy / identity-headers には足さない
+- **`X-Dev-Axis: 1` (開発の軸の選択)**: `alc-proxy.ts` は、開発者が Google でログインした session (`isDeveloperGoogleSession`) の要求に限り `X-Device-Dev: 1` を付けて渡す (開発用の記録を読む。Refs ippoan/alc-app#983)。書き込み (`isSafeMethod` = GET/HEAD/OPTIONS 以外) は 403 `dev_axis_read_only`。開発者でない session の `X-Dev-Axis` は黙って無視し、クライアントの `X-Device-Dev` そのものは届かない
 - `/admin/users` の「休暇申請」トグルは `/api/users/roles` (GET 一覧 / POST 付け外し、admin のみ、tenant は JWT から) → alc-auth-worker の `/internal/tenants/{tenant_id}/...`。Cloud Run への退避は無い。付け外しは次のログインから JWT に効く
 - `ALC_AUTH_SESSION` (本番の `[vars]` と `[env.staging.vars]` の両方) で me・logout・my-orgs を `lib/alc-session.ts` が alc-auth-worker から組む (Refs ippoan/rust-alc-api#680)。無効なら 404 (Cloud Run への退避は W9 で撤去)。詳細は同ファイル冒頭
