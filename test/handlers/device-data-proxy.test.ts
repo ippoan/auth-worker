@@ -907,12 +907,12 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     // kiosk が通せる口を中心に、運行管理者タブの他タブが叩く経路まで並べる。
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "GET", path: "/api/employees/face-data" },
+      // 顔の保存は {id} が UUID の形のときだけ (alc-app#975。下の「顔の登録」の describe)
       { method: "PUT", path: "/api/employees/emp-1/face" },
       { method: "POST", path: "/api/tenko/sessions/start" },
       { method: "PUT", path: "/api/tenko/sessions/s-1/alcohol" },
       { method: "GET", path: "/api/measurements" },
       { method: "POST", path: "/api/measurements" },
-      { method: "POST", path: "/api/upload/face-photo" },
       { method: "POST", path: "/api/car-inspections/lookup" },
       { method: "GET", path: "/api/files" },
       { method: "POST", path: "/api/scraper/history" },
@@ -2855,5 +2855,78 @@ describe("指静脈の記録の置き換え POST /api/vein/diagnosis-reports/rep
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe("https://alc-api.test.example/api/vein/diagnosis-reports/replace");
     expect(init?.method).toBe("POST");
+  });
+});
+
+describe("顔の登録 PUT /api/employees/{id}/face・POST /api/upload/face-photo を席と測定台の鍵にも開ける (alc-app#975)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+  const EMP = "0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e";
+  const tokenFor = (role: string) =>
+    signTestJwt({ sub: "device-x", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+  function okFetch() {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+  const call = async (role: string, method: string, path: string) =>
+    handleDeviceDataProxy(
+      req(`/device-data-proxy${path}`, {
+        method,
+        token: await tokenFor(role),
+        ...(method === "GET" || method === "DELETE"
+          ? {}
+          : { headers: { "content-type": "application/json" }, body: JSON.stringify({}) }),
+      }),
+      env(),
+    );
+
+  for (const role of [DEVICE_ROLE_KIOSK, DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION]) {
+    for (const { method, path } of [
+      { method: "PUT", path: `/api/employees/${EMP}/face` },
+      { method: "POST", path: "/api/upload/face-photo" },
+    ]) {
+      it(`${role}: ${method} ${path} は forward する`, async () => {
+        const fetchMock = okFetch();
+        const res = await call(role, method, path);
+        expect(res.status).toBe(200);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(String(url)).toBe(`https://alc-api.test.example${path}`);
+        expect(init?.method).toBe(method);
+      });
+    }
+  }
+
+  for (const role of [DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION]) {
+    it(`${role}: 関係ない口 (社員の削除・顔の削除/読み取り・UUID でない {id}・語尾の余り) は今どおり 403`, async () => {
+      const fetchMock = okFetch();
+      for (const { method, path } of [
+        { method: "DELETE", path: `/api/employees/${EMP}` },
+        { method: "DELETE", path: `/api/employees/${EMP}/face` },
+        { method: "GET", path: `/api/employees/${EMP}/face` },
+        { method: "POST", path: `/api/employees/${EMP}/face` },
+        { method: "PUT", path: "/api/employees/emp-1/face" },
+        { method: "PUT", path: `/api/employees/${EMP}/face/extra` },
+        { method: "GET", path: "/api/upload/face-photo" },
+        { method: "PUT", path: "/api/upload/face-photo" },
+        { method: "POST", path: "/api/upload/face-photo/extra" },
+        { method: "POST", path: "/api/upload/blow-video" },
+      ]) {
+        expect((await call(role, method, path)).status, `${method} ${path}`).toBe(403);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+
+  it("開けていない鍵 (dtako-ingest・cam-host) は 403", async () => {
+    const fetchMock = okFetch();
+    for (const role of [DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_CAM_HOST]) {
+      expect((await call(role, "PUT", `/api/employees/${EMP}/face`)).status, role).toBe(403);
+      expect((await call(role, "POST", "/api/upload/face-photo")).status, role).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

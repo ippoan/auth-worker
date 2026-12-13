@@ -374,6 +374,10 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * alc-vein-worker が役割・承認者自身の登録・自己承認を毎回検査する)。キオスクと測定台の鍵に同じ正規表現で在る口で、
  * 新しい種類の到達面ではない。管理者のログインの口 (`GET /api/vein/templates/pending`・`POST …/approve`) は開けない。
  *
+ * **席の画面の「顔の登録」(alc-app#975、2026-12-13 ユーザー決定)**: 運行管理者の画面のハンバーガーの「顔の登録」から
+ * 顔を保存するため、`PUT /api/employees/{id}/face` (`{id}` は UUID の形に限る) と `POST /api/upload/face-photo` を開ける。
+ * どちらも `KIOSK_ROUTES` に在る口で、新しい種類の到達面ではない。
+ *
  * **席の画面の「指静脈の登録」(オーナー決定 2026-11-06)**: 運行管理者の画面のハンバーガーから、運行者の
  * 画面と同じ登録画面を席の機体 (Vein Base) で使う。そのために登録の預け入れ 2 本
  * (`PUT /api/vein/templates/{employee_id}`・`PUT …/module`) と、NFC の id から乗務員を返す
@@ -446,6 +450,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   // 席の画面の「指静脈の登録」が NFC で乗務員を決める (下の doc)
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
+  // 席の画面の「顔の登録」(alc-app#975、2026-12-13 ユーザー決定。上の doc)
+  { method: "PUT", pattern: new RegExp(`^/api/employees/${UUID_SEGMENT}/face$`) },
+  { method: "POST", pattern: /^\/api\/upload\/face-photo$/ },
   { method: "GET", pattern: /^\/api\/tenko\/sessions$/ },
   { method: "GET", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: new RegExp(`^/api/tenko/driver-info/${UUID_SEGMENT}$`) },
@@ -621,11 +628,18 @@ const DEV_EXTRA_GET_ROUTES: ReadonlyMap<string, ReadonlyArray<RegExp>> = new Map
  * **指静脈の診断の結果の送信 (`POST /api/vein/diagnosis-reports`) も入れる** (Refs ippoan/alc-app-s3#390)。書くだけで、
  * 同じ path の GET (テナント全体の点数) は開発者の MCP 用なので入れない。理由は `KIOSK_ROUTES` の doc。
  * 記録の置き換えの提案と実行 (`POST /api/vein/diagnosis-reports/replace`) も同じ理由で入れる。
+ *
+ * **顔の登録 (alc-app#975、2026-12-13 ユーザー決定)**: 測定台のメニューの「顔の登録」から顔を保存するため、
+ * `PUT /api/employees/{id}/face` (`{id}` は UUID の形に限る) と `POST /api/upload/face-photo` を入れる。
+ * どちらも `KIOSK_ROUTES` に在る口で、新しい種類の到達面ではない。
  */
 const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/employees\/face-data$/ },
+  // 顔の登録 (alc-app#975、2026-12-13 ユーザー決定。上の doc)
+  { method: "PUT", pattern: new RegExp(`^/api/employees/${UUID_SEGMENT}/face$`) },
+  { method: "POST", pattern: /^\/api\/upload\/face-photo$/ },
   { method: "POST", pattern: /^\/api\/measurements\/start$/ },
   // 静脈認証が通った直後の血圧の回数の問い合わせ (Refs ippoan/alc-app#676)
   { method: "GET", pattern: /^\/api\/measurements\/bp-count$/ },
