@@ -694,6 +694,49 @@ describe("handleAlcProxy: 開発者の Google session は X-Dev-Axis: 1 で開�
     expect(lower(h)).not.toContain("x-device-dev");
   });
 
+  const SESSION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+  it("点呼の取り消し (POST /api/tenko/sessions/{uuid}/cancel) は開発者の Google session + X-Dev-Axis: 1 で X-Device-Dev: 1 付きで届く", async () => {
+    for (const id of [SESSION, SESSION.toUpperCase()]) {
+      const { res, fetchMock } = await devAxisWrite(`/alc-proxy/api/tenko/sessions/${id}/cancel`, "POST");
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const h = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+      expect(h["X-Device-Dev"]).toBe("1");
+    }
+  });
+
+  it("取り消し以外の点呼の書き込み・method 違い・形の違う path は 403 dev_axis_read_only", async () => {
+    for (const [method, path] of [
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/judgment`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/resume`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/self-resume`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/interrupt`],
+      ["PUT", `/alc-proxy/api/tenko/sessions/${SESSION}/cancel`],
+      ["DELETE", `/alc-proxy/api/tenko/sessions/${SESSION}/cancel`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/x/cancel`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/cancel/`],
+      ["POST", "/alc-proxy/api/tenko/sessions/not-a-uuid/cancel"],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/${SESSION}/cancel`],
+    ] as const) {
+      const { res, fetchMock } = await devAxisWrite(path, method);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: "dev_axis_read_only" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("開発者でない session + X-Dev-Axis: 1 の点呼の取り消しは X-Device-Dev 無しで届く (今までどおり)", async () => {
+    const { res, fetchMock } = await devAxisWrite(
+      `/alc-proxy/api/tenko/sessions/${SESSION}/cancel`,
+      "POST",
+      makeJwt(TEST_JWT_SECRET, { email: "someone@example.com", idp: "google" }),
+    );
+    expect(res.status).toBe(200);
+    const h = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+
   it("クライアントが X-Device-Dev: 1 を直接付けても届かない (開発者の Google session でも)", async () => {
     const h = await forwardedHeaders(devGoogle(), { "X-Device-Dev": "1" });
     expect(lower(h)).not.toContain("x-device-dev");
