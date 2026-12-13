@@ -200,6 +200,12 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 読み出しの口は無い。認証ログ (`auth-shots`) と違い撮影を含まないので、テナントの一覧で絞らない。
  * 測定台と運行管理者席の鍵にも同じ 1 本を開ける。
  *
+ * 顔認証の結果 (`POST /api/vein/face-events`、Refs ippoan/alc-app#975): 顔認証 (1:1) の照合・登録が終わるたびに、結果
+ * (通った・通らなかった・理由・一致度・画面が既存の `POST /api/upload/face-photo` で上げた写真の URL) を alc-vein-worker へ
+ * 1 行預ける。不一致が続いたとき・登録の結果のメールと、毎朝の日報・認証の一覧に使う。書くのは自分のテナント・自分の端末
+ * (`X-Device-Id`) の行だけで、読み出しの口は無い (一覧は管理者の `GET /api/vein/auth-log`)。乗務員 ID はワーカーが
+ * そのテナントの社員か確かめる。match-events と同じく 3 つの鍵 (キオスク・運行管理者席・測定台) に開ける。
+ *
  * 登録の重複の通知 (`POST /api/vein/enroll-collisions`、Refs ippoan/alc-app#745): 指静脈の登録がモジュールの
  * 重複検査で止まったとき、端末が alc-vein-worker に管理者へのメールを送らせる。生体記録は返さず、書くのは通知の
  * 記録だけ。運行管理者席の鍵にも同じ 1 本を開ける (席の画面の「指静脈の登録」から呼ばれるため)。**同じ件で足した
@@ -261,6 +267,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
+  // 顔認証の結果 (照合・登録 1 回 = 1 行。KIOSK_ROUTES の doc。Refs ippoan/alc-app#975)
+  { method: "POST", pattern: /^\/api\/vein\/face-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
@@ -501,6 +509,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
+  // 顔認証の結果 (照合・登録 1 回 = 1 行。KIOSK_ROUTES の doc。Refs ippoan/alc-app#975)
+  { method: "POST", pattern: /^\/api\/vein\/face-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
   // アルコール検知メールの宛先 (運行管理者の画面。上の doc の「アルコール検知メールの宛先」)
   { method: "GET", pattern: /^\/api\/notify\/alert-mail$/ },
@@ -653,6 +663,8 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/vein\/auth-shots$/ },
   { method: "POST", pattern: /^\/api\/vein\/verify-shot$/ },
   { method: "POST", pattern: /^\/api\/vein\/match-events$/ },
+  // 顔認証の結果 (照合・登録 1 回 = 1 行。KIOSK_ROUTES の doc。Refs ippoan/alc-app#975)
+  { method: "POST", pattern: /^\/api\/vein\/face-events$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
   // 指静脈の診断の「登録の失敗の履歴」(読み取りだけ。上の doc の enroll-reports の段)
   { method: "GET", pattern: /^\/api\/vein\/enroll-reports$/ },
