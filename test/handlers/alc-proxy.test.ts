@@ -544,3 +544,109 @@ describe("handleAlcProxy: dev_axis の検証用 token は X-Device-Dev: 1 を付
     expect(res.status).toBe(403);
   });
 });
+
+describe("handleAlcProxy: 開発者の Google session は X-Dev-Axis: 1 で開発の軸を読む (Refs ippoan/alc-app#983)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const DEV = "m.tama.ramu@gmail.com";
+  const devGoogle = (extra: Record<string, unknown> = {}) =>
+    makeJwt(TEST_JWT_SECRET, { email: DEV, idp: "google", ...extra });
+  const lower = (h: Record<string, string>) => Object.keys(h).map((k) => k.toLowerCase());
+
+  function mockBackend() {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+        new Response("ok", { status: 200 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  async function forwardedHeaders(token: string, headers: Record<string, string> = {}, method = "GET") {
+    const fetchMock = mockBackend();
+    const res = await handleAlcProxy(
+      req("/alc-proxy/api/measurements", {
+        method,
+        token,
+        headers,
+        body: method === "GET" || method === "HEAD" ? undefined : "{}",
+      }),
+      env(),
+    );
+    expect(res.status).toBe(200);
+    return (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+  }
+
+  it("開発者の Google session + X-Dev-Axis: 1 → X-Device-Dev: 1", async () => {
+    const h = await forwardedHeaders(devGoogle(), { "X-Dev-Axis": "1" });
+    expect(h["X-Device-Dev"]).toBe("1");
+    expect(h["X-User-Developer"]).toBe("1");
+  });
+
+  it("開発者の Google session + HEAD でも付く", async () => {
+    const h = await forwardedHeaders(devGoogle(), { "X-Dev-Axis": "1" }, "HEAD");
+    expect(h["X-Device-Dev"]).toBe("1");
+  });
+
+  it("開発者の Google session でもヘッダが無い → 付かない", async () => {
+    const h = await forwardedHeaders(devGoogle());
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+
+  it("X-Dev-Axis が 1 以外の値 → 付かない", async () => {
+    for (const v of ["0", "true", "yes", "11", ""]) {
+      const h = await forwardedHeaders(devGoogle(), { "X-Dev-Axis": v });
+      expect(lower(h)).not.toContain("x-device-dev");
+    }
+  });
+
+  it("開発者でない / idp が google でない / dev ログインの token + X-Dev-Axis: 1 → 黙って付かない", async () => {
+    for (const token of [
+      makeJwt(TEST_JWT_SECRET, { email: "someone@example.com", idp: "google" }),
+      makeJwt(TEST_JWT_SECRET, { email: DEV, idp: "lineworks" }),
+      makeJwt(TEST_JWT_SECRET, { email: DEV }),
+      makeJwt(TEST_JWT_SECRET, { email: DEV, idp: "google", token_kind: "dev" }),
+      makeJwt(TEST_JWT_SECRET, { email: DEV, idp: "google", token_kind: "device-key" }),
+    ]) {
+      const h = await forwardedHeaders(token, { "X-Dev-Axis": "1" });
+      expect(lower(h)).not.toContain("x-device-dev");
+    }
+  });
+
+  it("開発者の Google session + X-Dev-Axis: 1 の書き込みは 403 dev_axis_read_only で backend に届かない", async () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const fetchMock = mockBackend();
+      const res = await handleAlcProxy(
+        req("/alc-proxy/api/measurements", {
+          method,
+          token: devGoogle(),
+          headers: { "X-Dev-Axis": "1" },
+          body: "{}",
+        }),
+        env(),
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: "dev_axis_read_only" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("開発者の Google session でも X-Dev-Axis が無ければ書き込みは本番へ届く", async () => {
+    const h = await forwardedHeaders(devGoogle(), {}, "POST");
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+
+  it("開発者でない session + X-Dev-Axis: 1 の書き込みは今までどおり本番へ届く", async () => {
+    const h = await forwardedHeaders(
+      makeJwt(TEST_JWT_SECRET, { email: "someone@example.com", idp: "google" }),
+      { "X-Dev-Axis": "1" },
+      "POST",
+    );
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+
+  it("クライアントが X-Device-Dev: 1 を直接付けても届かない (開発者の Google session でも)", async () => {
+    const h = await forwardedHeaders(devGoogle(), { "X-Device-Dev": "1" });
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+});
