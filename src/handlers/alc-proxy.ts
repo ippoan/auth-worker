@@ -95,6 +95,12 @@ function isDevWriteAllowed(path: string, allowlist: readonly string[]): boolean 
   return allowlist.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
+/**
+ * 開発者の Google session が `X-Dev-Axis: 1` で書いてよい backend の path (判定は `isDevWriteAllowed`)。
+ * 開発の軸を `X-Device-Dev` で分けて持つ口だけを載せる (Refs ippoan/alc-app#983)
+ */
+const DEV_AXIS_WRITABLE: readonly string[] = ["/api/tenko/schedules"];
+
 export async function handleAlcProxy(request: Request, env: Env): Promise<Response> {
   // ── env guard ────────────────────────────────────────────────────────────
   const jwtSecret = await resolveSecret(env.JWT_SECRET);
@@ -214,8 +220,13 @@ export async function handleAlcProxy(request: Request, env: Env): Promise<Respon
   // 判定はここだけ (画面の出し分けは信用しない)。開発者でない session の `X-Dev-Axis` は黙って無視する。
   // 開発の軸は読むだけ: `X-Device-Dev` を読まない backend へ書き込みが渡ると、画面は「開発用」なのに
   // 本番の行に入るため 403 で止める (開発の軸への書き込みは、権限を絞った開発用の端末の鍵だけ)。
+  // 例外は DEV_AXIS_WRITABLE (点呼の予定) だけ: 予定の口は `X-Device-Dev` を `set_device_dev` で受けて
+  // 開発の軸を分けて持ち、RLS (alc-migrations 153 の `is_dev`) が軸をまたぐ読み書きを断るので、
+  // 開発用の予定として書ける (ユーザー決定 2026-12-13「開発用の予定を作りたい」。Refs ippoan/alc-app#983)
   if (developer && request.headers.get("x-dev-axis") === "1") {
-    if (!isSafeMethod(request.method)) return jsonError(403, "dev_axis_read_only");
+    if (!isSafeMethod(request.method) && !isDevWriteAllowed(backendPath, DEV_AXIS_WRITABLE)) {
+      return jsonError(403, "dev_axis_read_only");
+    }
     fwdHeaders["X-Device-Dev"] = "1";
   }
   // 開発の軸 (dev端末の行) を見る検証用 token (MCP `verify_eval` / `verify_screenshot` の `dev_axis`)。

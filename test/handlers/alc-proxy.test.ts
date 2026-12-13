@@ -645,6 +645,55 @@ describe("handleAlcProxy: 開発者の Google session は X-Dev-Axis: 1 で開�
     expect(lower(h)).not.toContain("x-device-dev");
   });
 
+  async function devAxisWrite(path: string, method: string, token = devGoogle()) {
+    const fetchMock = mockBackend();
+    const res = await handleAlcProxy(
+      req(path, { method, token, headers: { "X-Dev-Axis": "1" }, body: method === "DELETE" ? undefined : "{}" }),
+      env(),
+    );
+    return { res, fetchMock };
+  }
+
+  it("点呼の予定の口だけは開発者の Google session + X-Dev-Axis: 1 で書け、X-Device-Dev: 1 付きで届く", async () => {
+    const ID = "0b8f6a52-3c1d-4e2f-9a7b-1c2d3e4f5a6b";
+    for (const [method, path] of [
+      ["POST", "/alc-proxy/api/tenko/schedules"],
+      ["PUT", `/alc-proxy/api/tenko/schedules/${ID}`],
+      ["DELETE", `/alc-proxy/api/tenko/schedules/${ID}`],
+      ["POST", "/alc-proxy/api/tenko/schedules/batch"],
+    ] as const) {
+      const { res, fetchMock } = await devAxisWrite(path, method);
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const h = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+      expect(h["X-Device-Dev"]).toBe("1");
+    }
+  });
+
+  it("点呼の予定の口に似た path・他の点呼の口の書き込みは 403 dev_axis_read_only", async () => {
+    for (const path of [
+      "/alc-proxy/api/tenko/schedulesX",
+      "/alc-proxy/api/tenko/settings",
+      "/alc-proxy/api/tenko/health-baselines",
+    ]) {
+      const { res, fetchMock } = await devAxisWrite(path, "POST");
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: "dev_axis_read_only" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("開発者でない session + X-Dev-Axis: 1 の予定の書き込みは X-Device-Dev 無しで届く (今までどおり)", async () => {
+    const { res, fetchMock } = await devAxisWrite(
+      "/alc-proxy/api/tenko/schedules",
+      "POST",
+      makeJwt(TEST_JWT_SECRET, { email: "someone@example.com", idp: "google" }),
+    );
+    expect(res.status).toBe(200);
+    const h = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(lower(h)).not.toContain("x-device-dev");
+  });
+
   it("クライアントが X-Device-Dev: 1 を直接付けても届かない (開発者の Google session でも)", async () => {
     const h = await forwardedHeaders(devGoogle(), { "X-Device-Dev": "1" });
     expect(lower(h)).not.toContain("x-device-dev");
