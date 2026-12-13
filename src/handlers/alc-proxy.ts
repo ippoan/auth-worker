@@ -101,6 +101,30 @@ function isDevWriteAllowed(path: string, allowlist: readonly string[]): boolean 
  */
 const DEV_AXIS_WRITABLE: readonly string[] = ["/api/tenko/schedules"];
 
+/**
+ * `DEV_AXIS_WRITABLE` の prefix 規則では書けない、method と path の完全一致で開ける口。
+ * 点呼の取り消し (運行管理者の画面の「期限超過スケジュール」の「取消」、点呼が始まった予定) は
+ * `POST /api/tenko/sessions/{uuid}/cancel` だけを開ける。`/api/tenko/sessions` を prefix で載せると
+ * 判定・再開・中断まで通るため表には入れない (ユーザー決定「見るだけでよい」)。点呼の口
+ * (alc-measurements-worker) は `X-Device-Dev` で開発の軸を分け、RLS (alc-migrations 153) が
+ * 軸をまたぐ書き込みを断る (ユーザー指示 2026-12-13「開発の予定消せるようにして」。Refs ippoan/alc-app#983)
+ */
+const DEV_AXIS_WRITABLE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
+  // id の形は転送先の表 (`lib/alc-backend-route.ts` の `/api/tenko/sessions/{uuid}/(cancel|…)`) と揃える
+  {
+    method: "POST",
+    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/cancel$/i,
+  },
+];
+
+/** 開発者の Google session が `X-Dev-Axis: 1` で書いてよいか (safe method の判定は呼び出し側) */
+function isDevAxisWritable(method: string, path: string): boolean {
+  return (
+    isDevWriteAllowed(path, DEV_AXIS_WRITABLE) ||
+    DEV_AXIS_WRITABLE_ROUTES.some((r) => r.method === method && r.pattern.test(path))
+  );
+}
+
 export async function handleAlcProxy(request: Request, env: Env): Promise<Response> {
   // ── env guard ────────────────────────────────────────────────────────────
   const jwtSecret = await resolveSecret(env.JWT_SECRET);
@@ -220,11 +244,11 @@ export async function handleAlcProxy(request: Request, env: Env): Promise<Respon
   // 判定はここだけ (画面の出し分けは信用しない)。開発者でない session の `X-Dev-Axis` は黙って無視する。
   // 開発の軸は読むだけ: `X-Device-Dev` を読まない backend へ書き込みが渡ると、画面は「開発用」なのに
   // 本番の行に入るため 403 で止める (開発の軸への書き込みは、権限を絞った開発用の端末の鍵だけ)。
-  // 例外は DEV_AXIS_WRITABLE (点呼の予定) だけ: 予定の口は `X-Device-Dev` を `set_device_dev` で受けて
+  // 例外は isDevAxisWritable (点呼の予定と点呼の取り消し) だけ: 予定の口は `X-Device-Dev` を `set_device_dev` で受けて
   // 開発の軸を分けて持ち、RLS (alc-migrations 153 の `is_dev`) が軸をまたぐ読み書きを断るので、
   // 開発用の予定として書ける (ユーザー決定 2026-12-13「開発用の予定を作りたい」。Refs ippoan/alc-app#983)
   if (developer && request.headers.get("x-dev-axis") === "1") {
-    if (!isSafeMethod(request.method) && !isDevWriteAllowed(backendPath, DEV_AXIS_WRITABLE)) {
+    if (!isSafeMethod(request.method) && !isDevAxisWritable(request.method, backendPath)) {
       return jsonError(403, "dev_axis_read_only");
     }
     fwdHeaders["X-Device-Dev"] = "1";
