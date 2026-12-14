@@ -145,7 +145,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * alc-measurements だけ。W7b で alc-tenko に移した口を alc-measurements へ移し直した)。一覧 `GET /api/tenko/sessions`・開始 `POST /api/tenko/sessions/start`・1 件
  * `GET /api/tenko/sessions/{uuid}` と各段 (`/{uuid}/{段}`)。画面用 (alc-app の管理画面) は rust と同じ method の全部、端末用は
  * device-data-proxy の role の表にある口 (キオスク = 開始・6 つの段 (アルコールの段は測定の保存で進むので無い)・中止・一覧・1 件・中断・自己再開、運行管理者席 = 一覧・
- * 1 件・判定・中止・中断・再開)。遠隔への切り替え (`escalate-remote`) は画面用だけ。管理者の再開 (`resume`) は画面用と、端末用は運行管理者席だけ。id は UUID に固定 (UUID でない id は
+ * 1 件・判定・中止・中断・再開)。遠隔への切り替え (`escalate-remote`) は画面用と、端末用はキオスクだけ (体温・血圧の許容幅外の中断から
+ * 運転者が「遠隔点呼へ移行」を選ぶ口。Refs yhonda-ohishi-alc/alc-app#676)。管理者の再開 (`resume`) は画面用と、端末用は運行管理者席だけ。id は UUID に固定 (UUID でない id は
  * Cloud Run に落ちる)。webhook は alc-measurements が応答の後に alc-tenko の内部の口へ渡し、alc-tenko が送る (dev端末の要求では送らない)。
  */
 export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
@@ -779,8 +780,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/escalate-remote$/i,
     binding: "ALC_MEASUREMENTS",
     host: "alc-measurements",
-    proxies: ["browser"],
-    methods: { browser: ["PUT"] },
+    proxies: ["browser", "device"],
+    methods: { browser: ["PUT"], device: ["PUT"] },
   },
   {
     match: "pattern",

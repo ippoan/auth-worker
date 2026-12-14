@@ -3653,7 +3653,7 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     [`/api/tenko/sessions/${ID}`, "GET", ["browser", "device"]],
     ...PUT_STEPS.map((s): [string, string, ReadonlyArray<Proxy>] => [`/api/tenko/sessions/${ID}/${s}`, "PUT", ["browser", "device"]]),
     ...POST_STEPS.map((s): [string, string, ReadonlyArray<Proxy>] => [`/api/tenko/sessions/${ID}/${s}`, "POST", ["browser", "device"]]),
-    [`/api/tenko/sessions/${ID}/escalate-remote`, "PUT", ["browser"]],
+    [`/api/tenko/sessions/${ID}/escalate-remote`, "PUT", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/resume`, "POST", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/in-person-scope`, "GET", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/vehicle-candidates`, "GET", ["browser", "device"]],
@@ -3741,12 +3741,13 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     expect(cloudRun).not.toHaveBeenCalled();
   });
 
-  it("device-data-proxy のキオスクの開始・段・自己再開は binding に届き、dev の鍵の印も渡す", async () => {
+  it("device-data-proxy のキオスクの開始・段・自己再開・遠隔点呼へ移行は binding に届き、dev の鍵の印も渡す", async () => {
     const { tenko, cloudRun, env } = setupTenko();
     for (const [path, method] of [
       ["/api/tenko/sessions/start", "POST"],
       [`/api/tenko/sessions/${ID}/medical`, "PUT"],
       [`/api/tenko/sessions/${ID}/self-resume`, "POST"],
+      [`/api/tenko/sessions/${ID}/escalate-remote`, "PUT"],
     ] as const) {
       const res = await handleDeviceDataProxy(await kioskReq(`/device-data-proxy${path}`, method), env);
       expect(await res.text(), path).toBe("from-binding");
@@ -3766,11 +3767,12 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
       ["https://alc-measurements/api/tenko/sessions/start", "POST"],
       [`https://alc-measurements/api/tenko/sessions/${ID}/medical`, "PUT"],
       [`https://alc-measurements/api/tenko/sessions/${ID}/self-resume`, "POST"],
+      [`https://alc-measurements/api/tenko/sessions/${ID}/escalate-remote`, "PUT"],
       ["https://alc-measurements/api/tenko/sessions/start", "POST"],
     ]);
     expect((calls[0]![1]!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
     expect((calls[0]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBeUndefined();
-    expect((calls[3]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBe("1");
+    expect((calls[4]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBe("1");
     expect(cloudRun).not.toHaveBeenCalled();
   });
 
