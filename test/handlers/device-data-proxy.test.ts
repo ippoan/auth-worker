@@ -507,6 +507,7 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "GET", path: "/api/tenko/sessions/s-1" },
     { method: "POST", path: "/api/tenko/sessions/s-1/interrupt" },
     { method: "POST", path: "/api/tenko/sessions/s-1/self-resume" },
+    { method: "PUT", path: "/api/tenko/sessions/s-1/escalate-remote" },
     { method: "POST", path: "/api/car-inspections/lookup" },
     { method: "POST", path: "/api/timecard/cards/lookup" },
   ];
@@ -1263,6 +1264,7 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     const fetchMock = okFetch();
     for (const [method, path] of [
       ["POST", `/api/tenko/sessions/${MID}/self-resume`],
+      ["PUT", `/api/tenko/sessions/${MID}/escalate-remote`],
       ["POST", "/api/tenko/sessions/not-a-uuid/cancel"],
       ["POST", `/api/tenko/sessions/${MID}/cancelx`],
       ["GET", `/api/tenko/sessions/${MID}/resume`],

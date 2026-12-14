@@ -325,6 +325,9 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/tenko\/sessions\/[^/]+$/ },
   { method: "POST", pattern: /^\/api\/tenko\/sessions\/[^/]+\/interrupt$/ },
   { method: "POST", pattern: /^\/api\/tenko\/sessions\/[^/]+\/self-resume$/ },
+  // 体温・血圧の許容幅外で中断した自動点呼から運転者が「遠隔点呼へ移行」を選ぶ (alc-measurements-worker が中断の理由で絞る。
+  // Refs yhonda-ohishi-alc/alc-app#676)
+  { method: "PUT", pattern: /^\/api\/tenko\/sessions\/[^/]+\/escalate-remote$/ },
   { method: "POST", pattern: /^\/api\/car-inspections\/lookup$/ },
   { method: "POST", pattern: /^\/api\/timecard\/cards\/lookup$/ },
 ];
