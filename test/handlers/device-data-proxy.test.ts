@@ -910,7 +910,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     const fetchMock = okFetch();
     // kiosk が通せる口を中心に、運行管理者タブの他タブが叩く経路まで並べる。
     const cases: ReadonlyArray<{ method: string; path: string }> = [
-      { method: "GET", path: "/api/employees/face-data" },
+      // 全員の顔の特徴量は GET だけ開く (alc-app#1015)。書き込みは閉じたまま
+      { method: "PUT", path: "/api/employees/face-data" },
       // 顔の保存は {id} が UUID の形のときだけ (alc-app#975。下の「顔の登録」の describe)
       { method: "PUT", path: "/api/employees/emp-1/face" },
       { method: "POST", path: "/api/tenko/sessions/start" },
@@ -1192,13 +1193,32 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     });
   }
 
-  it("運行管理者の鍵: GET /api/employees/face-data (生体情報) は 403", async () => {
+  it("運行管理者の鍵: GET /api/employees/face-data (全員の顔の特徴量) は 200 で転送される (alc-app#1015)", async () => {
     const fetchMock = okFetch();
     const res = await handleDeviceDataProxy(
       req("/device-data-proxy/api/employees/face-data", { method: "GET", token: await managerToken() }),
       env(),
     );
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("https://alc-api.test.example/api/employees/face-data");
+  });
+
+  it("運行管理者の鍵: /api/employees/face-data の書き込み (PUT/POST/DELETE) は 403", async () => {
+    const fetchMock = okFetch();
+    for (const method of ["PUT", "POST", "DELETE"]) {
+      const res = await handleDeviceDataProxy(
+        req("/device-data-proxy/api/employees/face-data", {
+          method,
+          token: await managerToken(),
+          ...(method !== "DELETE"
+            ? { headers: { "content-type": "application/json" }, body: JSON.stringify({}) }
+            : {}),
+        }),
+        env(),
+      );
+      expect(res.status, method).toBe(403);
+    }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -1262,10 +1282,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("運行管理者の鍵: UUID でない {id} (face-data / start 等) は 403、segment 過多も 403", async () => {
+  it("運行管理者の鍵: UUID でない {id} (emp-1 / start 等) は 403、segment 過多も 403", async () => {
     const fetchMock = okFetch();
     for (const path of [
-      "/api/employees/face-data",
       "/api/employees/emp-1",
       "/api/tenko/sessions/start",
       `/api/employees/${MID}/face`,
@@ -1601,7 +1620,7 @@ describe("運行管理者の鍵のセッション一覧 GET (開発用の鍵に�
       { method: "GET", path: `${LIST}/` },
       { method: "GET", path: `${LIST}/${SID}/extra` },
       { method: "POST", path: "/api/tenko/dashboard" },
-      { method: "GET", path: "/api/employees/face-data" },
+      { method: "PUT", path: "/api/employees/face-data" },
       { method: "GET", path: `/api/devices/settings/${SID}` },
     ];
     for (const { method, path } of cases) {
