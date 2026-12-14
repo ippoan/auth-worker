@@ -1889,6 +1889,33 @@ describe("測定の口 → ALC_MEASUREMENTS binding (Refs ippoan/alc-app#436)", 
     }
   });
 
+  it("業務後点呼の運行報告の音声 (GET /api/tenko/sessions/{uuid}/report-audio/{vehicle_road|driver_alternation}) は画面用と端末用の GET だけが ALC_MEASUREMENTS へ (Refs yhonda-ohishi-alc/alc-app#676)", () => {
+    const { measurements, env } = setupMeasurements();
+    const target = { fetcher: measurements, host: "alc-measurements" };
+    for (const id of [ID, ID.toUpperCase()]) {
+      for (const kind of ["vehicle_road", "driver_alternation"]) {
+        const path = `/api/tenko/sessions/${id}/report-audio/${kind}`;
+        for (const proxy of ["browser", "device"] as const) {
+          expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toEqual(target);
+          for (const method of ["POST", "PUT", "DELETE"]) {
+            expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
+          }
+        }
+        for (const proxy of ["internal", "admin"] as const) {
+          expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toBeNull();
+        }
+      }
+    }
+    for (const near of [
+      `/api/tenko/sessions/${ID}/report-audio/video`,
+      `/api/tenko/sessions/${ID}/report-audio/vehicle_road/x`,
+      `/api/tenko/sessions/${ID}/report-audio`,
+      "/api/tenko/sessions/x/report-audio/vehicle_road",
+    ]) {
+      expect(resolveAlcBinding(near, env, "browser", "GET"), near).toBeNull();
+    }
+  });
+
   it("社員の顔の登録の写真 (GET /api/employees/{uuid}/face-photo) は画面用の GET だけが ALC_MEASUREMENTS へ。社員のほかの口は alc-people のまま (Refs ippoan/alc-app#975)", () => {
     const { measurements, env } = setupMeasurements();
     const target = { fetcher: measurements, host: "alc-measurements" };

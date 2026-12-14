@@ -856,6 +856,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "GET", path: `/api/tenko-call-recordings/${MID}` },
     { method: "GET", path: `/api/tenko-call-recordings/${MID}/manager-0000-1765330000000.webm` },
     { method: "GET", path: `/api/tenko/identity-events/${MID}/face-photo` },
+    // 業務後点呼の運行報告の音声と点呼記録の一覧 (Refs yhonda-ohishi-alc/alc-app#676)
+    { method: "GET", path: `/api/tenko/sessions/${MID}/report-audio/vehicle_road` },
+    { method: "GET", path: `/api/tenko/sessions/${MID}/report-audio/driver_alternation` },
+    { method: "GET", path: "/api/tenko/records" },
     { method: "GET", path: "/api/tenko/records/csv" },
     { method: "GET", path: "/api/tenko/health-baselines" },
     { method: "GET", path: "/api/tenko/equipment-failures" },
@@ -1020,7 +1024,12 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "GET", path: `/api/measurements/${MID}/extra` },
       { method: "GET", path: `/api/tenko/health-baselines/${MID}` },
       { method: "GET", path: `/api/tenko/equipment-failures/${MID}` },
-      { method: "GET", path: "/api/tenko/records" },
+      { method: "GET", path: `/api/tenko/records/${MID}` },
+      { method: "POST", path: "/api/tenko/records" },
+      { method: "GET", path: `/api/tenko/sessions/${MID}/report-audio/video` },
+      { method: "GET", path: `/api/tenko/sessions/${MID}/report-audio/vehicle_road/x` },
+      { method: "GET", path: "/api/tenko/sessions/m-1/report-audio/vehicle_road" },
+      { method: "POST", path: `/api/tenko/sessions/${MID}/report-audio/vehicle_road` },
       { method: "GET", path: "/api/tenko/webhooks" },
       { method: "GET", path: "/api/tenko/daily-health-status" },
       { method: "GET", path: "/api/carrying-items/x" },
@@ -1271,26 +1280,27 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("運行管理者の鍵 (dev_device: true): 記録簿の分岐は kiosk だけ (一覧・1 件は 403。csv は席の読み取りの表で通る)", async () => {
+  it("運行管理者の鍵 (dev_device: true): 記録簿の分岐は kiosk だけ (1 件は 403。一覧・csv は席の読み取りの表で通る)", async () => {
     const fetchMock = okFetch();
     const token = await signTestJwt(
       { sub: "alarm:deadbeefdeadbeef", tenant_id: TENANT, role: DEVICE_ROLE_TENKO_MANAGER, dev_device: true },
       TEST_JWT_SECRET,
     );
-    for (const path of ["/api/tenko/records", `/api/tenko/records/${MID}`]) {
+    const one = await handleDeviceDataProxy(
+      req(`/device-data-proxy/api/tenko/records/${MID}`, { method: "GET", token }),
+      env(),
+    );
+    expect(one.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // csv (オーナー決定 2026-10-31) と一覧 (測定詳細の指示事項。Refs yhonda-ohishi-alc/alc-app#676) は
+    // TENKO_MANAGER_ROUTES の読み取り専用の画面の口
+    for (const path of ["/api/tenko/records/csv", "/api/tenko/records"]) {
       const res = await handleDeviceDataProxy(
         req(`/device-data-proxy${path}`, { method: "GET", token }),
         env(),
       );
-      expect(res.status, path).toBe(403);
+      expect(res.status, path).toBe(200);
     }
-    expect(fetchMock).not.toHaveBeenCalled();
-    // csv は TENKO_MANAGER_ROUTES の読み取り専用の画面の口 (オーナー決定 2026-10-31)
-    const csv = await handleDeviceDataProxy(
-      req("/device-data-proxy/api/tenko/records/csv", { method: "GET", token }),
-      env(),
-    );
-    expect(csv.status).toBe(200);
   });
 });
 
@@ -1541,7 +1551,7 @@ describe("運行管理者の鍵のセッション一覧 GET (開発用の鍵に�
 
   // 取り消し・中断・再開 (`…/cancel`・`…/interrupt`・`…/resume`) は運行管理者の点呼の一覧のために席の鍵すべてへ開けた
   // (範囲は alc-measurements-worker が判定と同じに絞る。2026-11-02 ユーザー決定)。自己再開は開けない
-  it("★ 開発用でない運行管理者の鍵に増えた口は一覧の GET だけ (start / PUT / 自己再開 / 末尾スラッシュ / 記録簿は 403)", async () => {
+  it("★ 開発用でない運行管理者の鍵に増えた口は一覧の GET だけ (start / PUT / 自己再開 / 末尾スラッシュ / 記録簿の 1 件は 403)", async () => {
     const fetchMock = okFetch();
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: LIST },
@@ -1554,7 +1564,7 @@ describe("運行管理者の鍵のセッション一覧 GET (開発用の鍵に�
       { method: "PUT", path: `${LIST}/${SID}/report` },
       { method: "POST", path: `${LIST}/${SID}/self-resume` },
       { method: "POST", path: "/api/tenko/dashboard" },
-      { method: "GET", path: "/api/tenko/records" },
+      { method: "GET", path: `/api/tenko/records/${SID}` },
     ];
     for (const { method, path } of cases) {
       const res = await handleDeviceDataProxy(

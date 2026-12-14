@@ -790,6 +790,16 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["POST"], device: ["POST"] },
   },
+  // 業務後点呼の運行報告の音声 (「運行の状況」・「交替する運転者への通告」。R2 を持つ alc-measurements が返す)。管理画面と
+  // 運行管理者席が点呼の詳細で再生する (GET だけ。端末用は device-data-proxy の運行管理者席の表にだけ在る。Refs yhonda-ohishi-alc/alc-app#676)
+  {
+    match: "pattern",
+    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/report-audio\/(vehicle_road|driver_alternation)$/i,
+    binding: "ALC_MEASUREMENTS",
+    host: "alc-measurements",
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET"], device: ["GET"] },
+  },
   { match: "exact", path: "/api/tenko-call/register", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["internal"], methods: { internal: ["POST"] } },
   { match: "exact", path: "/api/tenko-call/tenko", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["internal"], methods: { internal: ["POST"] } },
 ];
