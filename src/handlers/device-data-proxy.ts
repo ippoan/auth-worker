@@ -158,6 +158,15 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * できない。管理者のログインの口 (`GET /api/vein/templates/pending`・`POST …/approve`) は別で、
  * 端末の表には入れない。測定台の鍵にも同じ 2 本を開ける。
  *
+ * 未承認の顔の承認 (Refs ippoan/alc-app#1033、2026-12-14 ユーザー決定): 指静脈と同じ形で、
+ * `POST /api/employees/{id}/face/approve-by-employee` と、承認する前に本人かを見る登録の顔写真
+ * `GET /api/employees/{id}/face-photo` を開ける (`{id}` は UUID の形に限る)。承認者は端末で運行管理者が
+ * 顔 (1:1) か指静脈 (1:N) で確かめて決まる社員で、alc-people-worker が役割 (manager か admin)・
+ * 確かめた方法の登録が承認済みか・自己承認でないかを毎回検査する (403 `approver_not_manager` /
+ * `approver_not_enrolled` / `self_approval`)。版 (`face_embedding_at`) が違えば 409。書けるのは
+ * 「承認待ち → 承認済み」だけで、却下 (`PUT …/face/reject`)・管理者の承認 (`PUT …/face/approve`) は開けない。
+ * 承認待ちの一覧は既存の `GET /api/employees` (`face_approval_status`) で引く。キオスク・測定台・席の鍵の 3 表に同じ 2 本。
+ *
  * 端末で撮った記録の追加 (`PUT /api/vein/templates/{employee_id}/module/devices`、Refs ippoan/alc-app#558):
  * 乗務員がほかの端末で「この端末の指を足す」と、その端末のモジュールが作った記録を預ける
  * (同じ端末なら差し替え)。撮った端末は auth-worker が付ける `X-Device-Id` (token の sub) で決まり、
@@ -273,6 +282,9 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/approve-by-employee$/ },
+  // 未承認の顔の承認 (運行管理者が端末で顔か指静脈で確かめて承認する。KIOSK_ROUTES の doc。Refs ippoan/alc-app#1033)
+  { method: "POST", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face\/approve-by-employee$/i },
+  { method: "GET", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face-photo$/i },
   { method: "POST", pattern: /^\/api\/vein\/identify$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-collisions$/ },
   { method: "POST", pattern: /^\/api\/vein\/enroll-reports$/ },
@@ -500,6 +512,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 席の画面の「未承認の指静脈」(運行管理者が席の機体で指を置いて承認する。下の doc)
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/approve-by-employee$/ },
+  // 未承認の顔の承認 (運行管理者が端末で顔か指静脈で確かめて承認する。KIOSK_ROUTES の doc。Refs ippoan/alc-app#1033)
+  { method: "POST", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face\/approve-by-employee$/i },
+  { method: "GET", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face-photo$/i },
   // 席の画面の「指静脈の登録」(承認待ちとして預ける。下の doc)
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+$/ },
   { method: "PUT", pattern: /^\/api\/vein\/templates\/[^/]+\/module$/ },
@@ -691,6 +706,9 @@ const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates\/pending$/ },
   { method: "POST", pattern: /^\/api\/vein\/templates\/[^/]+\/approve-by-employee$/ },
+  // 未承認の顔の承認 (運行管理者が端末で顔か指静脈で確かめて承認する。KIOSK_ROUTES の doc。Refs ippoan/alc-app#1033)
+  { method: "POST", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face\/approve-by-employee$/i },
+  { method: "GET", pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face-photo$/i },
   { method: "GET", pattern: new RegExp(`^/api/employees/${UUID_SEGMENT}$`) },
 ];
 

@@ -404,14 +404,15 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   },
   // 顔の登録のとき撮った社員の顔写真 (`employees.face_photo_url`)。管理者が乗務員一覧の顔の承認で本人かを見る
   // (Refs ippoan/alc-app#975)。写真の置き場 (R2) を持つ alc-measurements が返す。下の `/api/employees/` (alc-people) の
-  // prefix より先に置く。画面用の GET だけ (端末の鍵には開けない)
+  // prefix より先に置く。GET だけ。端末の鍵は「未承認の顔」で承認する前に本人かを見るために読む
+  // (Refs ippoan/alc-app#1033。端末の許可表は device-data-proxy の 3 表)
   {
     match: "pattern",
     pattern: /^\/api\/employees\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/face-photo$/i,
     binding: "ALC_MEASUREMENTS",
     host: "alc-measurements",
-    proxies: ["browser"],
-    methods: { browser: ["GET"] },
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET"], device: ["GET"] },
   },
   // 測定台の血圧を「本人の測定ではない」として外す (テレコ)。運行管理者のログインの画面からだけ (端末の鍵には開けない)。
   // 外した測定は回数にも点呼にも入らない。AuthUser 無しは worker が 401 (Refs ippoan/alc-app#676)
