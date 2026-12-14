@@ -528,6 +528,10 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: new RegExp(`^/api/tenko-call-recordings/${UUID_SEGMENT}/[A-Za-z0-9.-]+$`) },
   // 点呼の詳細の本人確認のときの顔写真 (自己点検表 ト①。Refs ippoan/alc-app#720)
   { method: "GET", pattern: new RegExp(`^/api/tenko/identity-events/${UUID_SEGMENT}/face-photo$`) },
+  // 業務後点呼の運行報告の音声 (点呼の詳細で再生。Refs yhonda-ohishi-alc/alc-app#676)
+  { method: "GET", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/report-audio/(vehicle_road|driver_alternation)$`) },
+  // 点呼記録の一覧 (測定詳細に指示事項を出す。読み取りだけ。Refs yhonda-ohishi-alc/alc-app#676)
+  { method: "GET", pattern: /^\/api\/tenko\/records$/ },
   { method: "GET", pattern: /^\/api\/tenko\/records\/csv$/ },
   { method: "GET", pattern: /^\/api\/tenko\/health-baselines$/ },
   { method: "GET", pattern: /^\/api\/tenko\/equipment-failures$/ },
