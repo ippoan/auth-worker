@@ -1916,15 +1916,17 @@ describe("測定の口 → ALC_MEASUREMENTS binding (Refs ippoan/alc-app#436)", 
     }
   });
 
-  it("社員の顔の登録の写真 (GET /api/employees/{uuid}/face-photo) は画面用の GET だけが ALC_MEASUREMENTS へ。社員のほかの口は alc-people のまま (Refs ippoan/alc-app#975)", () => {
+  it("社員の顔の登録の写真 (GET /api/employees/{uuid}/face-photo) は画面用と端末用の GET だけが ALC_MEASUREMENTS へ。社員のほかの口は alc-people のまま (Refs ippoan/alc-app#975 #1033)", () => {
     const { measurements, env } = setupMeasurements();
     const target = { fetcher: measurements, host: "alc-measurements" };
     for (const path of [`/api/employees/${ID}/face-photo`, `/api/employees/${ID.toUpperCase()}/face-photo`]) {
-      expect(resolveAlcBinding(path, env, "browser", "GET"), path).toEqual(target);
-      for (const method of ["POST", "PUT", "DELETE"]) {
-        expect(resolveAlcBinding(path, env, "browser", method), `${method} ${path}`).toBeNull();
+      for (const proxy of ["browser", "device"] as const) {
+        expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toEqual(target);
+        for (const method of ["POST", "PUT", "DELETE"]) {
+          expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
+        }
       }
-      for (const proxy of ["device", "internal", "admin", "rpc"] as const) {
+      for (const proxy of ["internal", "admin", "rpc"] as const) {
         expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toBeNull();
       }
     }

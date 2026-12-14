@@ -456,6 +456,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     // 運行管理者の照合による承認 (Refs ippoan/alc-app#436)。
     { method: "GET", path: "/api/vein/module-templates/pending" },
     { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
+    // 未承認の顔の承認と、承認する前に見る登録の顔写真 (Refs ippoan/alc-app#1033)
+    { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+    { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
     { method: "POST", path: "/api/vein/identify" },
     // 登録がモジュールの重複検査で止まったときの管理者への通知 (Refs ippoan/alc-app#745)。
     { method: "POST", path: "/api/vein/enroll-collisions" },
@@ -642,6 +645,14 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "POST", path: "/api/vein/templates/emp-1/approve" },
       { method: "POST", path: "/api/vein/module-templates/pending" },
       { method: "GET", path: "/api/vein/templates/emp-1/approve-by-employee" },
+      // 顔の承認は POST だけ・UUID の形だけ。却下・管理者の承認・写真の書き込みは開けない (Refs ippoan/alc-app#1033)
+      { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/emp-1/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee/extra" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/reject" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
+      { method: "GET", path: "/api/employees/emp-1/face-photo" },
       { method: "PUT", path: "/api/vein/templates/emp-1/approve-by-employee" },
       { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee/extra" },
       // 重複の通知は POST だけ。端末の一時除外 (管理者の口) は端末に開けない (Refs ippoan/alc-app#745)。
@@ -826,6 +837,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     // 席の画面の「未承認の指静脈」(運行管理者の指で承認。オーナー決定 2026-12-02)
     { method: "GET", path: "/api/vein/module-templates/pending" },
     { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
+    // 未承認の顔の承認と、承認する前に見る登録の顔写真 (Refs ippoan/alc-app#1033)
+    { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+    { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
     // 席の機体で撮った記録の追加 (Refs ippoan/alc-app#558)
     { method: "PUT", path: "/api/vein/templates/emp-1/module/devices" },
     // 照合が通った後の 1 本で一番古い 1 本を入れ替える。
@@ -942,6 +956,14 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       // 承認は運行管理者の指の 2 本だけ。別 method・語尾の余り・管理者のログインの承認は 403
       { method: "POST", path: "/api/vein/module-templates/pending" },
       { method: "GET", path: "/api/vein/templates/emp-1/approve-by-employee" },
+      // 顔の承認は POST だけ・UUID の形だけ。却下・管理者の承認・写真の書き込みは開けない (Refs ippoan/alc-app#1033)
+      { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/emp-1/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee/extra" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/reject" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
+      { method: "GET", path: "/api/employees/emp-1/face-photo" },
       { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee/extra" },
       { method: "POST", path: "/api/vein/templates/emp-1/approve" },
       { method: "GET", path: "/api/vein/templates/emp-1" },
@@ -1905,6 +1927,9 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
     // 運行管理者の照合による承認 (Refs ippoan/alc-app#436)。
     { method: "GET", path: "/api/vein/module-templates/pending" },
     { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee" },
+    // 未承認の顔の承認と、承認する前に見る登録の顔写真 (Refs ippoan/alc-app#1033)
+    { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+    { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
     // 照合で当たった乗務員を引く。{id} は UUID の形だけ (下で UUID 以外は 403)。
     { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e" },
   ];
@@ -2009,6 +2034,14 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "POST", path: "/api/vein/templates/emp-1/approve" },
       { method: "POST", path: "/api/vein/module-templates/pending" },
       { method: "GET", path: "/api/vein/templates/emp-1/approve-by-employee" },
+      // 顔の承認は POST だけ・UUID の形だけ。却下・管理者の承認・写真の書き込みは開けない (Refs ippoan/alc-app#1033)
+      { method: "GET", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/emp-1/face/approve-by-employee" },
+      { method: "POST", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve-by-employee/extra" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/approve" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face/reject" },
+      { method: "PUT", path: "/api/employees/0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e/face-photo" },
+      { method: "GET", path: "/api/employees/emp-1/face-photo" },
       { method: "PUT", path: "/api/vein/templates/emp-1/approve-by-employee" },
       { method: "POST", path: "/api/vein/templates/emp-1/approve-by-employee/extra" },
     ];
