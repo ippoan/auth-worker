@@ -386,6 +386,11 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * 顔を保存するため、`PUT /api/employees/{id}/face` (`{id}` は UUID の形に限る) と `POST /api/upload/face-photo` を開ける。
  * どちらも `KIOSK_ROUTES` に在る口で、新しい種類の到達面ではない。
  *
+ * **全員の顔の特徴量 (ippoan/alc-app#1015、2026-12-14 ユーザー決定)**: `GET /api/employees/face-data`
+ * (全員の顔の特徴量) を席の鍵に開ける。席の PC の顔認証は端末の IndexedDB の特徴量と比べるため、
+ * これが無いと必ず一致度 0 で落ちる (2026-12-14 本社の IT点呼 PC で実害)。開けるのは GET だけで、
+ * 顔の書き込みは上の `PUT /api/employees/{id}/face` 以外を開けない。`KIOSK_ROUTES` に同じ正規表現で在る口。
+ *
  * **席の画面の「指静脈の登録」(オーナー決定 2026-11-06)**: 運行管理者の画面のハンバーガーから、運行者の
  * 画面と同じ登録画面を席の機体 (Vein Base) で使う。そのために登録の預け入れ 2 本
  * (`PUT /api/vein/templates/{employee_id}`・`PUT …/module`) と、NFC の id から乗務員を返す
@@ -402,7 +407,6 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * backend が `X-Device-Role` で role を絞る口があれば、そちらの変更が別途要る (PR 本文の表を参照)。
  *
  * **入れない口 (モニターが呼ばない、または席が行を持たない)**:
- * - `GET /api/employees/face-data` — tenant 全員の生体情報。モニターからの呼び出しが 0 件。
  * - `GET /api/devices/settings/{id}` — 運行管理者席は devices に行を持たない。
  * - `/api/timecard/cards` の書き込み (登録 POST・`{id}` の DELETE・bulk)、`{id}` の GET、
  *   `/api/timecard/punch` — 席はカードの管理も打刻もしない
@@ -420,7 +424,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  *
  * `{id}` は UUID の形に限る (`UUID_SEGMENT`)。`KIOSK_ROUTES` の `GET /api/employees/{id}` は
  * `[^/]+` で `face-data` にも当たるが (kiosk は face-data を別途許可している)、こちらで
- * 真似すると上の「入れない口」を開けてしまうため。
+ * 真似すると `by-code` など他の固定 path や、今後足される固定 path まで拾ってしまうため
+ * (face-data は上の別の行で明示的に開けている)。
  *
  * **`ROLE_PATH_ALLOWLIST` (method を見ない Set) ではなくこちらの方式にした理由**:
  * 予定の取得・更新・削除は `/api/tenko/schedules/{id}` で **path が可変**なので、
@@ -461,6 +466,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 席の画面の「顔の登録」(alc-app#975、2026-12-13 ユーザー決定。上の doc)
   { method: "PUT", pattern: new RegExp(`^/api/employees/${UUID_SEGMENT}/face$`) },
   { method: "POST", pattern: /^\/api\/upload\/face-photo$/ },
+  // 席の PC の顔認証が全員の顔の特徴量を端末に持つ (alc-app#1015、2026-12-14 ユーザー決定。上の doc)
+  { method: "GET", pattern: /^\/api\/employees\/face-data$/ },
   { method: "GET", pattern: /^\/api\/tenko\/sessions$/ },
   { method: "GET", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: new RegExp(`^/api/tenko/driver-info/${UUID_SEGMENT}$`) },
