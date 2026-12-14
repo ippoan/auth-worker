@@ -54,8 +54,8 @@ import { corsJsonResponse } from "../lib/errors";
 import {
   ALARM_NONCE_TTL_SEC,
   bumpAlarmRate,
-  issueAlarmNonce,
-  consumeAlarmNonce,
+  issueAlarmNonceRateLimited,
+  consumeAlarmNonceRateLimited,
   verifyAlarmSignature,
 } from "../lib/alarm-nonce";
 /** この口が受け付ける用途 (= nonce の purpose。`lib/alarm-nonce.ts` の正本)。 */
@@ -143,42 +143,42 @@ function clientIp(request: Request): string {
  * `usage` 省略時は `kiosk` (後方互換)。`ALARM_NONCE_PURPOSES` に無い用途は 400。
  */
 export async function handleDeviceAlarmNonce(request: Request, env: Env): Promise<Response> {
-  const okRate = await bumpAlarmRate(
-    env,
-    `nonce_ip:${clientIp(request)}`,
-    NONCE_RATE_LIMIT_PER_MINUTE,
-  );
-  if (!okRate) return rateLimited();
-
+  const rateKey = `nonce_ip:${clientIp(request)}`;
   const usage = resolveAlarmTokenUsage(new URL(request.url).searchParams.get("usage"));
-  // まだ何も認証していない口なので、ここは 401 に寄せず素直に 400 で返す
-  // (呼び出し側の綴り間違いを「鍵が違う」と誤診させない)。
-  if (!usage) return jsonNoStoreCors({ error: "invalid_usage" }, 400);
+  if (!usage) {
+    // 用途が不正でも回数は数える (回数の超過は 400 より先に 429 で返す)。
+    if (!(await bumpAlarmRate(env, rateKey, NONCE_RATE_LIMIT_PER_MINUTE))) return rateLimited();
+    // まだ何も認証していない口なので、ここは 401 に寄せず素直に 400 で返す
+    // (呼び出し側の綴り間違いを「鍵が違う」と誤診させない)。
+    return jsonNoStoreCors({ error: "invalid_usage" }, 400);
+  }
 
   // nonce の purpose は usage と同じ値 (`AlarmNoncePurpose` = この口の用途)。
-  const nonce = await issueAlarmNonce(env, { purpose: usage });
+  // 回数と発行は置き場への RPC 1 回にまとめる (DO の request を減らす)。
+  const nonce = await issueAlarmNonceRateLimited(env, rateKey, NONCE_RATE_LIMIT_PER_MINUTE, {
+    purpose: usage,
+  });
+  if (nonce === null) return rateLimited();
   return jsonNoStoreCors({ nonce, expires_in: ALARM_NONCE_TTL_SEC });
 }
 
 /** `POST /device/alarm-token` — `{nonce, pubkey, sig, usage?}` を検証して端末 JWT を返す。 */
 export async function handleDeviceAlarmToken(request: Request, env: Env): Promise<Response> {
-  const okIpRate = await bumpAlarmRate(
-    env,
-    `token_ip:${clientIp(request)}`,
-    TOKEN_IP_RATE_LIMIT_PER_MINUTE,
-  );
-  if (!okIpRate) return rateLimited();
+  const ipRateKey = `token_ip:${clientIp(request)}`;
+  /** 消費まで進めない要求でも IP の回数は数える (超過なら 401 より先に 429)。 */
+  const rejectAfterIpRate = async (): Promise<Response> =>
+    (await bumpAlarmRate(env, ipRateKey, TOKEN_IP_RATE_LIMIT_PER_MINUTE)) ? invalidAlarmToken() : rateLimited();
 
   const body = await readJsonBody(request);
   const nonce = stringField(body.nonce);
   const pubkeyB64 = stringField(body.pubkey);
   const sigB64 = stringField(body.sig);
-  if (!nonce || !pubkeyB64 || !sigB64) return invalidAlarmToken();
+  if (!nonce || !pubkeyB64 || !sigB64) return rejectAfterIpRate();
 
   // 血圧計のボンド状態 (Refs #571)。無ければ undefined (古いファーム、「不明」として
   // 扱う = 今までどおり nonce だけで検証)。boolean 以外の値が付いていれば不正な body。
   const bpBondedRaw = body.bp_bonded;
-  if (bpBondedRaw !== undefined && typeof bpBondedRaw !== "boolean") return invalidAlarmToken();
+  if (bpBondedRaw !== undefined && typeof bpBondedRaw !== "boolean") return rejectAfterIpRate();
   const bpBonded = bpBondedRaw as boolean | undefined;
 
   // 用途。ここで決まった usage を nonce の purpose・mint する role (`roleForUsage`) に
@@ -186,10 +186,19 @@ export async function handleDeviceAlarmToken(request: Request, env: Env): Promis
   // kiosk / bp-station、他は同じ値)
   // (`ALARM_NONCE_PURPOSES` に無い用途は他の失敗と同じ 401)。
   const usage = resolveAlarmTokenUsage(body.usage);
-  if (!usage) return invalidAlarmToken();
+  if (!usage) return rejectAfterIpRate();
 
-  // a. nonce を消費 (single-use、この用途の purpose で発行したものだけ)。
-  if (!(await consumeAlarmNonce(env, nonce, usage))) return invalidAlarmToken();
+  // a. IP の回数を足し、nonce を消費 (single-use、この用途の purpose で発行したものだけ)。
+  //    回数と消費は置き場への RPC 1 回にまとめる。回数の超過なら nonce は消費しない。
+  const consumed = await consumeAlarmNonceRateLimited(
+    env,
+    ipRateKey,
+    TOKEN_IP_RATE_LIMIT_PER_MINUTE,
+    nonce,
+    usage,
+  );
+  if (!consumed.rateOk) return rateLimited();
+  if (!consumed.record) return invalidAlarmToken();
 
   // b. 登録済み・未失効・**用途が一致する**鍵で署名を検証する (署名対象は nonce + bpBonded、
   //    `verifyAlarmSignature` 内の `buildAlarmSignedMessage` が組み立て直す)。

@@ -161,12 +161,37 @@ export async function issueAlarmNonce(
   env: Env,
   opts: { purpose: AlarmNoncePurpose; redirectUri?: string },
 ): Promise<string> {
+  const { nonce, key, value } = newNonceRecord(opts);
+  await alarmNonceStore(env).put(key, value, Date.now());
+  return nonce;
+}
+
+/**
+ * `rateKey` の今の分の回数を 1 足してから nonce を発行する ({@link bumpAlarmRate} +
+ * {@link issueAlarmNonce} と同じ結果を、置き場への RPC 1 回で行う)。上限に達していれば
+ * 発行せずに null。
+ */
+export async function issueAlarmNonceRateLimited(
+  env: Env,
+  rateKey: string,
+  limitPerMinute: number,
+  opts: { purpose: AlarmNoncePurpose },
+): Promise<string | null> {
+  const { nonce, key, value } = newNonceRecord(opts);
+  const ok = await alarmNonceStore(env).bumpRateThenPut(rateKey, limitPerMinute, key, value, Date.now());
+  return ok ? nonce : null;
+}
+
+function newNonceRecord(opts: { purpose: AlarmNoncePurpose; redirectUri?: string }): {
+  nonce: string;
+  key: string;
+  value: string;
+} {
   const nonce = generateNonceHex();
   const now = Math.floor(Date.now() / 1000);
   const record: AlarmNonceRecord = { purpose: opts.purpose, exp: now + ALARM_NONCE_TTL_SEC };
   if (opts.redirectUri !== undefined) record.redirect_uri = opts.redirectUri;
-  await alarmNonceStore(env).put(NONCE_KEY_PREFIX + nonce, JSON.stringify(record), Date.now());
-  return nonce;
+  return { nonce, key: NONCE_KEY_PREFIX + nonce, value: JSON.stringify(record) };
 }
 
 /**
@@ -178,7 +203,34 @@ export async function consumeAlarmNonce(
   nonce: string,
   purpose: AlarmNoncePurpose,
 ): Promise<AlarmNonceRecord | null> {
-  const record = parseAlarmNonceRecord(await alarmNonceStore(env).take(NONCE_KEY_PREFIX + nonce));
+  return validNonceRecord(await alarmNonceStore(env).take(NONCE_KEY_PREFIX + nonce), purpose);
+}
+
+/**
+ * `rateKey` の今の分の回数を 1 足してから nonce を消費する ({@link bumpAlarmRate} +
+ * {@link consumeAlarmNonce} と同じ結果を、置き場への RPC 1 回で行う)。上限に達していれば
+ * 消費せずに (nonce は置き場に残したまま) `rateOk: false`。
+ */
+export async function consumeAlarmNonceRateLimited(
+  env: Env,
+  rateKey: string,
+  limitPerMinute: number,
+  nonce: string,
+  purpose: AlarmNoncePurpose,
+): Promise<{ rateOk: boolean; record: AlarmNonceRecord | null }> {
+  const res = await alarmNonceStore(env).bumpRateThenTake(
+    rateKey,
+    limitPerMinute,
+    NONCE_KEY_PREFIX + nonce,
+    Date.now(),
+  );
+  if (!res.rateOk) return { rateOk: false, record: null };
+  return { rateOk: true, record: validNonceRecord(res.value, purpose) };
+}
+
+/** 取り出した record が壊れていない・purpose が一致する・期限内なら返す。 */
+function validNonceRecord(raw: string | null, purpose: AlarmNoncePurpose): AlarmNonceRecord | null {
+  const record = parseAlarmNonceRecord(raw);
   if (!record || record.purpose !== purpose) return null;
   if (record.exp <= Math.floor(Date.now() / 1000)) return null;
   return record;

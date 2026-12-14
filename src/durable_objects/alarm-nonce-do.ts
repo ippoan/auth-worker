@@ -44,6 +44,36 @@ export class AlarmNonceDO extends DurableObject {
     return true;
   }
 
+  /**
+   * {@link bumpRate} と {@link put} を 1 回の RPC で行う (DO の課金は RPC 1 回 = 1 request)。
+   * 回数が上限に達していれば置かずに false。
+   */
+  async bumpRateThenPut(
+    rateKey: string,
+    limitPerMinute: number,
+    key: string,
+    value: string,
+    nowMs: number,
+  ): Promise<boolean> {
+    if (!(await this.bumpRate(rateKey, limitPerMinute, nowMs))) return false;
+    await this.put(key, value, nowMs);
+    return true;
+  }
+
+  /**
+   * {@link bumpRate} と {@link take} を 1 回の RPC で行う。回数が上限に達していれば
+   * 取り出さずに (値は置き場に残したまま) `rateOk: false`。
+   */
+  async bumpRateThenTake(
+    rateKey: string,
+    limitPerMinute: number,
+    key: string,
+    nowMs: number,
+  ): Promise<{ rateOk: boolean; value: string | null }> {
+    if (!(await this.bumpRate(rateKey, limitPerMinute, nowMs))) return { rateOk: false, value: null };
+    return { rateOk: true, value: await this.take(key) };
+  }
+
   /** `key` に値を置く (nonce の record。期限は値の `exp` で見る)。 */
   async put(key: string, value: string, nowMs: number): Promise<void> {
     await this.storage.put(key, value);
