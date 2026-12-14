@@ -28,6 +28,30 @@ describe("AlarmNonceDO", () => {
     expect(await ns._do.take("devnonce:x")).toBeNull();
   });
 
+  it("bumpRateThenPut は回数が枠内なら数えて置き、上限なら置かずに false", async () => {
+    const ns = createMockAlarmNonceDO();
+    expect(await ns._do.bumpRateThenPut("ip:a", 1, "devnonce:x", "v", T0)).toBe(true);
+    expect(ns._data["devnonce:x"]).toBe("v");
+    expect(ns._data["rate:ip:a"]).toEqual({ minute: Math.floor(T0 / 60_000), n: 1 });
+    expect(await ns._do.bumpRateThenPut("ip:a", 1, "devnonce:y", "w", T0 + 1000)).toBe(false);
+    expect(ns._data).not.toHaveProperty("devnonce:y");
+  });
+
+  it("bumpRateThenTake は枠内なら数えて取り出し、上限なら取り出さずに残す", async () => {
+    const ns = createMockAlarmNonceDO();
+    await ns._do.put("devnonce:x", "v", T0);
+    expect(await ns._do.bumpRateThenTake("ip:a", 1, "devnonce:x", T0)).toEqual({ rateOk: true, value: "v" });
+    expect(ns._data).not.toHaveProperty("devnonce:x");
+    await ns._do.put("devnonce:y", "w", T0);
+    expect(await ns._do.bumpRateThenTake("ip:a", 1, "devnonce:y", T0 + 1000)).toEqual({
+      rateOk: false,
+      value: null,
+    });
+    expect(ns._data["devnonce:y"]).toBe("w");
+    // 無い key は枠内なら value: null
+    expect(await ns._do.bumpRateThenTake("ip:b", 1, "devnonce:z", T0)).toEqual({ rateOk: true, value: null });
+  });
+
   it("書き込みで掃除の alarm を 1 回だけ立てる", async () => {
     const ns = createMockAlarmNonceDO();
     await ns._do.put("devnonce:x", "v", T0);

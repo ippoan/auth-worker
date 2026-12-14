@@ -218,6 +218,19 @@ describe("GET /device/alarm-nonce", () => {
       expect(await res.json()).toEqual({ error: "rate_limited" });
     });
   });
+
+  it("不正な usage も同じ枠で数え、超えたら 400 より先に 429", async () => {
+    await withFixedDate(currentMinuteMs(), async () => {
+      const env = makeEnv();
+      const bad = () => new Request(`${AUTH_ORIGIN}/device/alarm-nonce?usage=nope`);
+      for (let i = 0; i < 30; i++) {
+        expect((await handleDeviceAlarmNonce(bad(), env)).status, `attempt ${i + 1}`).toBe(400);
+      }
+      expect((await handleDeviceAlarmNonce(bad(), env)).status).toBe(429);
+      // 正しい usage も同じ枠なので 429
+      expect((await handleDeviceAlarmNonce(nonceRequest(), env)).status).toBe(429);
+    });
+  });
 });
 
 describe("POST /device/alarm-token", () => {
@@ -409,7 +422,7 @@ describe("POST /device/alarm-token", () => {
     });
   });
 
-  it("同じ IP から 30 回/分を超えると 429 (body を読む前)", async () => {
+  it("同じ IP から 30 回/分を超えると 429 (body が不正でも回数は数える)", async () => {
     await withFixedDate(currentMinuteMs(), async () => {
       const env = makeEnv();
       for (let i = 0; i < 30; i++) {
@@ -418,6 +431,42 @@ describe("POST /device/alarm-token", () => {
       }
       const res = await handleDeviceAlarmToken(tokenRequest({}), env);
       expect(res.status).toBe(429);
+    });
+  });
+
+  it("置き場 (DO) への RPC は nonce 1 回 + 成功時の token 2 回 / 署名が通らない token 1 回", async () => {
+    const keypair = generateKeypair();
+    const other = generateKeypair();
+    const env = makeEnv(alarmKeySeed(keypair.pubRaw).kv);
+    const ns = env.ALARM_NONCE_DO as unknown as MockAlarmNonceNamespace;
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    let before = ns._hints.length;
+    await issueKioskNonce(env);
+    expect(ns._hints.length - before).toBe(1);
+
+    const okBody = await signedBody(env, keypair);
+    before = ns._hints.length;
+    expect((await handleDeviceAlarmToken(tokenRequest(okBody), env)).status).toBe(200);
+    expect(ns._hints.length - before).toBe(2);
+
+    const badBody = await signedBody(env, other);
+    before = ns._hints.length;
+    expect((await handleDeviceAlarmToken(tokenRequest(badBody), env)).status).toBe(401);
+    expect(ns._hints.length - before).toBe(1);
+  });
+
+  it("正しい body でも IP の枠を超えたら 429 で、nonce は消費しない", async () => {
+    await withFixedDate(currentMinuteMs() + 5_000, async () => {
+      const keypair = generateKeypair();
+      const env = makeEnv(alarmKeySeed(keypair.pubRaw).kv);
+      const body = await signedBody(env, keypair);
+      for (let i = 0; i < 30; i++) {
+        expect((await handleDeviceAlarmToken(tokenRequest({}), env)).status, `attempt ${i + 1}`).toBe(401);
+      }
+      const res = await handleDeviceAlarmToken(tokenRequest(body), env);
+      expect(res.status).toBe(429);
+      expect(nonceData(env)).toHaveProperty(`devnonce:${body.nonce}`);
     });
   });
 

@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import {
   issueAlarmNonce,
   consumeAlarmNonce,
+  issueAlarmNonceRateLimited,
+  consumeAlarmNonceRateLimited,
   verifyAlarmSignature,
   buildAlarmSignedMessage,
   ALARM_NONCE_TTL_SEC,
@@ -109,6 +111,59 @@ describe("consumeAlarmNonce", () => {
     expect(await consumeAlarmNonce(env, "e".repeat(32), "kiosk")).toBeNull();
     nonces(env)[`devnonce:${"f".repeat(32)}`] = "{not json";
     expect(await consumeAlarmNonce(env, "f".repeat(32), "kiosk")).toBeNull();
+  });
+});
+
+describe("issueAlarmNonceRateLimited / consumeAlarmNonceRateLimited", () => {
+  it("枠内なら発行・消費でき、record は issueAlarmNonce と同じ形", async () => {
+    const env = createMockEnv();
+    const nonce = await issueAlarmNonceRateLimited(env, "nonce_ip:1.2.3.4", 2, { purpose: "cam-host" });
+    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
+    const stored = JSON.parse(nonces(env)[`devnonce:${nonce}`]!) as Record<string, unknown>;
+    expect(stored.purpose).toBe("cam-host");
+    expect(stored).not.toHaveProperty("redirect_uri");
+    expect(stored.exp).toBeLessThanOrEqual(nowSec() + ALARM_NONCE_TTL_SEC);
+
+    const first = await consumeAlarmNonceRateLimited(env, "token_ip:1.2.3.4", 2, nonce!, "cam-host");
+    expect(first.rateOk).toBe(true);
+    expect(first.record).toMatchObject({ purpose: "cam-host" });
+    // single-use
+    expect(await consumeAlarmNonceRateLimited(env, "token_ip:1.2.3.4", 2, nonce!, "cam-host")).toEqual({
+      rateOk: true,
+      record: null,
+    });
+  });
+
+  it("発行の回数が上限なら null で、何も積まない", async () => {
+    const env = createMockEnv();
+    expect(await issueAlarmNonceRateLimited(env, "nonce_ip:x", 1, { purpose: "kiosk" })).not.toBeNull();
+    const before = Object.keys(nonces(env)).filter((k) => k.startsWith("devnonce:")).length;
+    expect(await issueAlarmNonceRateLimited(env, "nonce_ip:x", 1, { purpose: "kiosk" })).toBeNull();
+    expect(Object.keys(nonces(env)).filter((k) => k.startsWith("devnonce:")).length).toBe(before);
+  });
+
+  it("消費の回数が上限なら rateOk: false で、nonce は消費しない", async () => {
+    const env = createMockEnv();
+    const nonce = (await issueAlarmNonceRateLimited(env, "nonce_ip:x", 5, { purpose: "kiosk" }))!;
+    // 枠を使い切る (無い nonce でも回数は数える)
+    expect((await consumeAlarmNonceRateLimited(env, "token_ip:x", 1, "e".repeat(32), "kiosk")).rateOk).toBe(true);
+    expect(await consumeAlarmNonceRateLimited(env, "token_ip:x", 1, nonce, "kiosk")).toEqual({
+      rateOk: false,
+      record: null,
+    });
+    expect(nonces(env)).toHaveProperty(`devnonce:${nonce}`);
+  });
+
+  it("purpose 違い・期限切れは消費したうえで record: null", async () => {
+    const env = createMockEnv();
+    const nonce = (await issueAlarmNonceRateLimited(env, "nonce_ip:x", 5, { purpose: "kiosk" }))!;
+    expect(await consumeAlarmNonceRateLimited(env, "token_ip:x", 5, nonce, "tenko-manager")).toEqual({
+      rateOk: true,
+      record: null,
+    });
+    expect(nonces(env)).not.toHaveProperty(`devnonce:${nonce}`);
+    nonces(env)["devnonce:" + "a".repeat(32)] = JSON.stringify({ purpose: "kiosk", exp: nowSec() - 1 });
+    expect((await consumeAlarmNonceRateLimited(env, "token_ip:x", 5, "a".repeat(32), "kiosk")).record).toBeNull();
   });
 });
 
