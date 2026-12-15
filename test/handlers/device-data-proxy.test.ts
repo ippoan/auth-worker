@@ -506,6 +506,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "PUT", path: "/api/devices/update-last-login" },
     { method: "GET", path: "/api/tenko/driver-info/emp-1" },
     { method: "GET", path: "/api/tenko/dashboard" },
+    // 許容幅外の動きの設定を読む (Refs yhonda-ohishi-alc/alc-app#676。PUT は下で 403)
+    { method: "GET", path: "/api/tenko/settings" },
     { method: "GET", path: "/api/tenko/sessions" },
     { method: "GET", path: "/api/tenko/sessions/s-1" },
     { method: "POST", path: "/api/tenko/sessions/s-1/interrupt" },
@@ -581,6 +583,10 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "PUT", path: "/api/employees/inspection" },
       { method: "POST", path: "/api/employees/inspection/x" },
       { method: "PUT", path: "/api/tenko/dashboard" },
+      // 点呼の設定は読むだけ。変更は運行管理者席の鍵だけ (Refs yhonda-ohishi-alc/alc-app#676)
+      { method: "PUT", path: "/api/tenko/settings" },
+      { method: "POST", path: "/api/tenko/settings" },
+      { method: "GET", path: "/api/tenko/settings/x" },
       { method: "DELETE", path: "/api/tenko/sessions/s-1" },
       { method: "PUT", path: "/api/timecard/cards/card-1" },
       { method: "DELETE", path: "/api/timecard/cards" },
