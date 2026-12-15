@@ -212,7 +212,7 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 顔認証の結果 (`POST /api/vein/face-events`、Refs ippoan/alc-app#975): 顔認証 (1:1) の照合・登録が終わるたびに、結果
  * (通った・通らなかった・理由・一致度・画面が既存の `POST /api/upload/face-photo` で上げた写真の URL) を alc-vein-worker へ
  * 1 行預ける。不一致が続いたとき・登録の結果のメールと、毎朝の日報・認証の一覧に使う。書くのは自分のテナント・自分の端末
- * (`X-Device-Id`) の行だけで、読み出しの口は無い (一覧は管理者の `GET /api/vein/auth-log`)。乗務員 ID はワーカーが
+ * (`X-Device-Id`) の行だけで、読み出しの口は無い (一覧は管理者のログインと運行管理者席の鍵の `GET /api/vein/auth-log`。キオスク・測定台の鍵には開けない)。乗務員 ID はワーカーが
  * そのテナントの社員か確かめる。match-events と同じく 3 つの鍵 (キオスク・運行管理者席・測定台) に開ける。
  *
  * 登録の重複の通知 (`POST /api/vein/enroll-collisions`、Refs ippoan/alc-app#745): 指静脈の登録がモジュールの
@@ -427,6 +427,17 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`GET /api/measurements/start` などを拾わない)。一覧 (`GET /api/measurements`) は入れていない。
  * backend が `X-Device-Role` で role を絞る口があれば、そちらの変更が別途要る (PR 本文の表を参照)。
  *
+ * **認証の履歴 (`GET /api/vein/auth-log`、2026-12-15 ユーザー決定。Refs yhonda-ohishi-alc/alc-app#676)**: 運行管理者の画面
+ * (`?role=manager`) のタブで、何時に・どの端末で・誰が指静脈と顔で照合したか (本人も不一致も、写真の URL を含む) を
+ * 読む。**管理者のログインが無い席の鍵だけでも見せる** (ユーザーの決定)。読み取りの GET 1 本だけで、書き込みは無い。
+ * 見えるのは鍵のテナントの行だけ (alc-vein-worker は tenant ヘッダーで絞る)。alc-vein-worker は端末の鍵なら
+ * 種類を問わず通すので、**どの鍵に見せるかの絞り込みはこの表だけが担う**。キオスク (`KIOSK_ROUTES`) と測定台
+ * (`BP_STATION_ROUTES`) の鍵には入れない — 乗務員が触る端末から、他の乗務員の認証の記録と写真を読ませないため
+ * (`GET /api/vein/auth-log/enabled` は別の口で、そちらは 3 つの鍵に在る)。
+ * 履歴の 1 行の写真 (`GET /api/auth-log/{vein|face}/{id}/photo`。`{id}` は履歴の行の id で UUID の形に限る) も同じ理由で
+ * 運行管理者席の鍵にだけ開ける。写真の URL は置き場の内部の URL で画面から直接は読めないため、置き場を持つ
+ * alc-measurements の口から読む (見えるのは鍵のテナントの写真だけ)。
+ *
  * **入れない口 (モニターが呼ばない、または席が行を持たない)**:
  * - `GET /api/devices/settings/{id}` — 運行管理者席は devices に行を持たない。
  * - `/api/timecard/cards` の書き込み (登録 POST・`{id}` の DELETE・bulk)、`{id}` の GET、
@@ -543,6 +554,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 顔認証の結果 (照合・登録 1 回 = 1 行。KIOSK_ROUTES の doc。Refs ippoan/alc-app#975)
   { method: "POST", pattern: /^\/api\/vein\/face-events$/ },
   { method: "GET", pattern: /^\/api\/vein\/auth-log\/enabled$/ },
+  // 認証の履歴 (指静脈と顔) の一覧を運行管理者の画面のタブで出す (読み取りだけ。上の doc の「認証の履歴」)
+  { method: "GET", pattern: /^\/api\/vein\/auth-log$/ },
+  { method: "GET", pattern: new RegExp(`^/api/auth-log/(vein|face)/${UUID_SEGMENT}/photo$`) },
   // アルコール検知メールの宛先 (運行管理者の画面。上の doc の「アルコール検知メールの宛先」)
   { method: "GET", pattern: /^\/api\/notify\/alert-mail$/ },
   { method: "POST", pattern: /^\/api\/notify\/alert-mail$/ },

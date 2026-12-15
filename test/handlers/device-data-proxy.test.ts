@@ -2676,6 +2676,116 @@ describe("指静脈の認証ログ POST /api/vein/auth-shots・GET /api/vein/aut
   });
 });
 
+describe("認証の履歴 GET /api/vein/auth-log と写真 GET /api/auth-log/{vein|face}/{id}/photo は運行管理者席の鍵だけ (Refs yhonda-ohishi-alc/alc-app#676)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const LOG = "/device-data-proxy/api/vein/auth-log";
+  const tokenFor = (role: string) => signTestJwt({ sub: "device-x", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+  function okFetch() {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+        new Response(JSON.stringify({ events: [], more: false }), { status: 200 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it("運行管理者席の鍵: GET は query ごと forward する (X-Tenant-ID・X-Device-Id 付き)", async () => {
+    const fetchMock = okFetch();
+    const res = await handleDeviceDataProxy(
+      req(`${LOG}?day=2026-12-15`, { method: "GET", token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER) }),
+      env(),
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("https://alc-api.test.example/api/vein/auth-log?day=2026-12-15");
+    const h = (init as RequestInit).headers as Record<string, string>;
+    expect(h["X-Tenant-ID"]).toBe(TENANT);
+    expect(h["X-Device-Id"]).toBe("device-x");
+  });
+
+  it("運行管理者席の鍵: method 違い・語尾の余りは 403", async () => {
+    const fetchMock = okFetch();
+    for (const [method, path] of [
+      ["POST", LOG],
+      ["PUT", LOG],
+      ["DELETE", LOG],
+      ["GET", `${LOG}/extra`],
+      ["GET", `${LOG}s`],
+    ] as const) {
+      const res = await handleDeviceDataProxy(
+        req(path, { method, token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER), body: method === "GET" || method === "DELETE" ? undefined : "{}" }),
+        env(),
+      );
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("キオスク・測定台・ほかの鍵は GET でも 403 (alc-vein-worker は端末なら通すので、絞るのはこの表だけ)", async () => {
+    const fetchMock = okFetch();
+    for (const role of [DEVICE_ROLE_KIOSK, DEVICE_ROLE_BP_STATION, DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_CAM_HOST]) {
+      const res = await handleDeviceDataProxy(req(LOG, { method: "GET", token: await tokenFor(role) }), env());
+      expect(res.status, role).toBe(403);
+    }
+    // dev のキオスクの鍵 (追加の GET を持つ) でも開かない
+    const devKiosk = await signTestJwt(
+      { sub: "device-x", tenant_id: TENANT, role: DEVICE_ROLE_KIOSK, dev_device: true },
+      TEST_JWT_SECRET,
+    );
+    expect((await handleDeviceDataProxy(req(LOG, { method: "GET", token: devKiosk }), env())).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // 履歴の 1 行の写真 (alc-measurements が置き場から返す)。合成の id
+  const PHOTO_ID = "33333333-3333-4333-8333-333333333333";
+  const photoPaths = ["vein", "face"].map((kind) => `/device-data-proxy/api/auth-log/${kind}/${PHOTO_ID}/photo`);
+
+  it("写真: 運行管理者席の鍵の GET は forward する (vein・face とも)", async () => {
+    const fetchMock = okFetch();
+    for (const path of photoPaths) {
+      const res = await handleDeviceDataProxy(req(path, { method: "GET", token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER) }), env());
+      expect(res.status, path).toBe(200);
+    }
+    expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual([
+      `https://alc-api.test.example/api/auth-log/vein/${PHOTO_ID}/photo`,
+      `https://alc-api.test.example/api/auth-log/face/${PHOTO_ID}/photo`,
+    ]);
+  });
+
+  it("写真: 運行管理者席の鍵でも method 違い・id が UUID でない・別の種類・語尾の余りは 403", async () => {
+    const fetchMock = okFetch();
+    for (const [method, path] of [
+      ["POST", photoPaths[0]!],
+      ["PUT", photoPaths[1]!],
+      ["DELETE", photoPaths[0]!],
+      ["GET", "/device-data-proxy/api/auth-log/vein/not-a-uuid/photo"],
+      ["GET", `/device-data-proxy/api/auth-log/shot/${PHOTO_ID}/photo`],
+      ["GET", `${photoPaths[0]!}/x`],
+      ["GET", `/device-data-proxy/api/auth-log/vein/${PHOTO_ID}`],
+    ] as const) {
+      const res = await handleDeviceDataProxy(
+        req(path, { method, token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER), body: method === "GET" || method === "DELETE" ? undefined : "{}" }),
+        env(),
+      );
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("写真: キオスク・測定台・ほかの鍵は GET でも 403", async () => {
+    const fetchMock = okFetch();
+    for (const role of [DEVICE_ROLE_KIOSK, DEVICE_ROLE_BP_STATION, DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_CAM_HOST]) {
+      for (const path of photoPaths) {
+        const res = await handleDeviceDataProxy(req(path, { method: "GET", token: await tokenFor(role) }), env());
+        expect(res.status, `${role} ${path}`).toBe(403);
+      }
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("指静脈の照合の結果 POST /api/vein/match-events (Refs ippoan/alc-app#813)", () => {
   beforeEach(() => vi.restoreAllMocks());
   const PATH = "/device-data-proxy/api/vein/match-events";

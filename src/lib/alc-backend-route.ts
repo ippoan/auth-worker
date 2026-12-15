@@ -402,6 +402,17 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["GET"], device: ["GET"] },
   },
+  // 認証の履歴 (`GET /api/vein/auth-log`) の 1 行の写真 (指静脈の照合・顔認証の回に画面が上げた写真。`{uuid}` は履歴の行の id)。
+  // 写真の置き場 (R2) を持つ alc-measurements が返す。path は `/api/vein/` の外なので、上の `/api/vein/` の prefix には当たらない。
+  // GET だけ。端末用は device-data-proxy の運行管理者席の表にだけ在る (キオスク・測定台の鍵には開けない。Refs yhonda-ohishi-alc/alc-app#676)
+  {
+    match: "pattern",
+    pattern: /^\/api\/auth-log\/(vein|face)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i,
+    binding: "ALC_MEASUREMENTS",
+    host: "alc-measurements",
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET"], device: ["GET"] },
+  },
   // 顔の登録のとき撮った社員の顔写真 (`employees.face_photo_url`)。管理者が乗務員一覧の顔の承認で本人かを見る
   // (Refs ippoan/alc-app#975)。写真の置き場 (R2) を持つ alc-measurements が返す。下の `/api/employees/` (alc-people) の
   // prefix より先に置く。GET だけ。端末の鍵は「未承認の顔」で承認する前に本人かを見るために読む
