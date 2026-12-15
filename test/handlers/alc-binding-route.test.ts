@@ -3657,14 +3657,15 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     ...POST_STEPS.map((s): [string, string, ReadonlyArray<Proxy>] => [`/api/tenko/sessions/${ID}/${s}`, "POST", ["browser", "device"]]),
     [`/api/tenko/sessions/${ID}/escalate-remote`, "PUT", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/resume`, "POST", ["browser", "device"]],
+    [`/api/tenko/sessions/${ID}/close-interrupted`, "POST", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/in-person-scope`, "GET", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/vehicle-candidates`, "GET", ["browser", "device"]],
   ];
 
-  it("口ごとに、今通っている proxy だけが binding を引く (18 口)", () => {
+  it("口ごとに、今通っている proxy だけが binding を引く (19 口)", () => {
     const { tenko, env } = setupTenko();
     const target = { fetcher: tenko, host: "alc-measurements" };
-    expect(ROWS).toHaveLength(18);
+    expect(ROWS).toHaveLength(19);
     for (const [path, method, allowed] of ROWS) {
       for (const proxy of PROXIES) {
         const want = allowed.includes(proxy) ? target : null;
@@ -3696,6 +3697,9 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
       [`/api/tenko/sessions/${ID}/alcohol/x`, "PUT"],
       [`/api/tenko/sessions/${ID}/alcohol`, "PUT"],
       [`/api/tenko/sessions/${ID}/judgmentx`, "POST"],
+      [`/api/tenko/sessions/${ID}/close-interruptedx`, "POST"],
+      [`/api/tenko/sessions/${ID}/close-interrupted/`, "POST"],
+      ["/api/tenko/sessions/not-a-uuid/close-interrupted", "POST"],
       [`/api/tenko/sessions/${ID}x`, "GET"],
     ] as const) {
       for (const proxy of PROXIES) {
@@ -3717,13 +3721,18 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     }
   });
 
-  it("alc-proxy の一覧・管理者の再開は binding に届き、dev の鍵の印も渡す", async () => {
+  it("alc-proxy の一覧・管理者の再開・中断で終了は binding に届き、dev の鍵の印も渡す", async () => {
     const { tenko, cloudRun, env } = setupTenko();
     expect(
       await (await handleAlcProxy(alcReq("/alc-proxy/api/tenko/sessions?judgment_pending=true", { method: "GET" }), env)).text(),
     ).toBe("from-binding");
     expect(
       await (await handleAlcProxy(alcReq(`/alc-proxy/api/tenko/sessions/${ID}/resume`, { method: "POST", body: "{}" }), env)).text(),
+    ).toBe("from-binding");
+    expect(
+      await (
+        await handleAlcProxy(alcReq(`/alc-proxy/api/tenko/sessions/${ID}/close-interrupted`, { method: "POST", body: "{}" }), env)
+      ).text(),
     ).toBe("from-binding");
     const dev = await handleAlcProxy(
       alcReq("/alc-proxy/api/tenko/sessions", {
@@ -3736,10 +3745,11 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     expect(tenko.fetch.mock.calls.map((c) => [c[0], c[1]!.method])).toEqual([
       ["https://alc-measurements/api/tenko/sessions?judgment_pending=true", "GET"],
       [`https://alc-measurements/api/tenko/sessions/${ID}/resume`, "POST"],
+      [`https://alc-measurements/api/tenko/sessions/${ID}/close-interrupted`, "POST"],
       ["https://alc-measurements/api/tenko/sessions", "GET"],
     ]);
     expect((tenko.fetch.mock.calls[0]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBeUndefined();
-    expect((tenko.fetch.mock.calls[2]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBe("1");
+    expect((tenko.fetch.mock.calls[3]![1]!.headers as Record<string, string>)["X-Device-Dev"]).toBe("1");
     expect(cloudRun).not.toHaveBeenCalled();
   });
 

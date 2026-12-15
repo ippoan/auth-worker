@@ -614,10 +614,12 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("表に無い path は 403 (resume は rust 側 AuthUser 必須のため対象外のまま)", async () => {
+  it("表に無い path は 403 (resume・close-interrupted はキオスクの鍵では対象外のまま)", async () => {
     const fetchMock = okFetch();
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: "/api/tenko/sessions/s-1/resume" },
+      { method: "POST", path: "/api/tenko/sessions/s-1/close-interrupted" },
+      { method: "POST", path: "/api/tenko/sessions/22222222-2222-2222-2222-222222222222/close-interrupted" },
       { method: "PUT", path: "/api/carrying-items/c-1" },
       { method: "GET", path: "/api/employees/emp-1/license" },
       { method: "GET", path: "/api/car-inspections/current" },
@@ -1193,10 +1195,11 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: `/api/tenko/sessions/${MID}/judgment` },
     // 対面点呼に切り替えた点呼の判定の前の所属の照合
     { method: "GET", path: `/api/tenko/sessions/${MID}/in-person-scope` },
-    // 運行管理者の点呼の一覧の取り消し・中断・再開
+    // 運行管理者の点呼の一覧の取り消し・中断・再開・中断で終了
     { method: "POST", path: `/api/tenko/sessions/${MID}/cancel` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/interrupt` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/resume` },
+    { method: "POST", path: `/api/tenko/sessions/${MID}/close-interrupted` },
     // IT点呼の画面の遠隔点呼の試験が相手の営業所を選ぶ (一覧の GET だけ)
     { method: "GET", path: "/api/tenko/offices" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
@@ -1288,7 +1291,7 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("運行管理者の鍵: 取り消し・中断・再開は UUID の {id} の POST だけ (自己再開・UUID でない id・GET は 403)", async () => {
+  it("運行管理者の鍵: 取り消し・中断・再開・中断で終了は UUID の {id} の POST だけ (自己再開・UUID でない id・GET は 403)", async () => {
     const fetchMock = okFetch();
     for (const [method, path] of [
       ["POST", `/api/tenko/sessions/${MID}/self-resume`],
@@ -1296,6 +1299,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       ["POST", "/api/tenko/sessions/not-a-uuid/cancel"],
       ["POST", `/api/tenko/sessions/${MID}/cancelx`],
       ["GET", `/api/tenko/sessions/${MID}/resume`],
+      ["GET", `/api/tenko/sessions/${MID}/close-interrupted`],
+      ["POST", "/api/tenko/sessions/not-a-uuid/close-interrupted"],
+      ["POST", `/api/tenko/sessions/${MID}/close-interrupted/`],
     ] as const) {
       const res = await handleDeviceDataProxy(
         req(`/device-data-proxy${path}`, {
