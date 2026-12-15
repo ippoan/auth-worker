@@ -1889,6 +1889,36 @@ describe("測定の口 → ALC_MEASUREMENTS binding (Refs ippoan/alc-app#436)", 
     }
   });
 
+  it("認証の履歴の写真 (GET /api/auth-log/{vein|face}/{uuid}/photo) は画面用と端末用の GET だけが ALC_MEASUREMENTS へ。/api/vein/ の prefix には吸われない (Refs yhonda-ohishi-alc/alc-app#676)", () => {
+    const measurements = makeBinding();
+    const vein = makeBinding();
+    const { env } = setup({ ALC_MEASUREMENTS: measurements as unknown as Fetcher, ALC_VEIN: vein as unknown as Fetcher });
+    const target = { fetcher: measurements, host: "alc-measurements" };
+    for (const kind of ["vein", "face"]) {
+      for (const path of [`/api/auth-log/${kind}/${ID}/photo`, `/api/auth-log/${kind}/${ID.toUpperCase()}/photo`]) {
+        for (const proxy of ["browser", "device"] as const) {
+          expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toEqual(target);
+          for (const method of ["POST", "PUT", "DELETE"]) {
+            expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
+          }
+        }
+        for (const proxy of ["internal", "admin", "rpc"] as const) {
+          expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toBeNull();
+        }
+      }
+    }
+    for (const near of [
+      `/api/auth-log/vein/${ID}/photo/x`,
+      `/api/auth-log/vein/${ID}`,
+      `/api/auth-log/shot/${ID}/photo`,
+      "/api/auth-log/face/x/photo",
+    ]) {
+      expect(resolveAlcBinding(near, env, "browser", "GET"), near).toBeNull();
+    }
+    // 履歴の一覧そのものは今までどおり alc-vein へ
+    expect(resolveAlcBinding("/api/vein/auth-log", env, "browser", "GET")).toEqual({ fetcher: vein, host: "alc-vein" });
+  });
+
   it("業務後点呼の運行報告の音声 (GET /api/tenko/sessions/{uuid}/report-audio/{vehicle_road|driver_alternation}) は画面用と端末用の GET だけが ALC_MEASUREMENTS へ (Refs yhonda-ohishi-alc/alc-app#676)", () => {
     const { measurements, env } = setupMeasurements();
     const target = { fetcher: measurements, host: "alc-measurements" };
