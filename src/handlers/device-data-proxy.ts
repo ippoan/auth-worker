@@ -103,13 +103,13 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  *
  * 管理画面系 (employees の作成・削除・免許・NFC 更新、schedules の CRUD、
  * records、webhooks 等) や、rust 側が AuthUser 必須の経路
- * (`/api/tenko/sessions/{id}/resume`)、マスタ更新用の
+ * (`/api/tenko/sessions/{id}/resume`。中断で終了 `…/close-interrupted` も同じ)、マスタ更新用の
  * `/api/carrying-items/{id}` はここに入れない — kiosk が実際に呼ぶ経路だけ。
  *
  * 点呼の dashboard / sessions 一覧・詳細・中断 (Refs ippoan/alc-app#227
  * フォローアップ) は、kiosk の「管理者タブ」(RoleAuthGate の manager 要件 =
  * NFC + 顔認証で通過、Google ログイン不要) が既定表示で呼ぶ経路なので含める。
- * resume だけは上のとおり rust 側 AuthUser 必須のため対象外。
+ * resume・close-interrupted は上のとおり対象外 (キオスクからは再開も終了もさせない)。
  *
  * 管理者タブの「測定履歴」(一覧) と、点呼詳細から開く測定詳細 (測定 1 件・
  * 顔写真・動画) も、同じ理由で含める (Refs ippoan/alc-app-s3#135)。
@@ -437,8 +437,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (rust-alc-api) の仕事で、`X-Device-Role` と `X-Device-Dev` を見て判断する。ここでは
  * dev を条件にしない。
  *
- * **運行管理者の点呼の一覧の取り消し・中断・再開** (`POST /api/tenko/sessions/{id}/cancel`・
- * `…/interrupt`・`…/resume`) も、判定と同じく運行管理者の鍵すべてに通す。席の PC は管理者の
+ * **運行管理者の点呼の一覧の取り消し・中断・再開・中断で終了** (`POST /api/tenko/sessions/{id}/cancel`・
+ * `…/interrupt`・`…/resume`・`…/close-interrupted`) も、判定と同じく運行管理者の鍵すべてに通す。席の PC は管理者の
  * ログインが無く、一覧 (GET) は席の鍵で読めるのに操作だけ送れなかったため。触れる点呼の範囲は
  * 判定と同じで (開発用の席の鍵はどの点呼も、本番の席の鍵は IT点呼 だけ。2026-11-02 ユーザー決定)、
  * 絞るのは alc-measurements-worker (`X-Device-Role` と `X-Device-Dev` を見る)。
@@ -501,8 +501,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/tenko\/seat-manager-changes$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },
-  // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開 (上の doc)
-  { method: "POST", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/(cancel|interrupt|resume)$`) },
+  // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開・中断で終了 (上の doc)
+  { method: "POST", pattern: new RegExp(`^/api/tenko/sessions/${UUID_SEGMENT}/(cancel|interrupt|resume|close-interrupted)$`) },
   { method: "POST", pattern: /^\/api\/timecard\/cards\/lookup$/ },
   { method: "GET", pattern: /^\/api\/cam-clips\/cameras$/ },
   // 運行管理者の画面の「拠点カメラの録画」(一覧と再生だけ。下の doc)

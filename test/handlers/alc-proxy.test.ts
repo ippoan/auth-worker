@@ -696,8 +696,8 @@ describe("handleAlcProxy: 開発者の Google session は X-Dev-Axis: 1 で開�
 
   const SESSION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-  it("点呼の取り消し・中断・再開 (POST /api/tenko/sessions/{uuid}/(cancel|interrupt|resume)) は開発者の Google session + X-Dev-Axis: 1 で X-Device-Dev: 1 付きで届く", async () => {
-    for (const action of ["cancel", "interrupt", "resume"]) {
+  it("点呼の取り消し・中断・再開・中断で終了 (POST /api/tenko/sessions/{uuid}/(cancel|interrupt|resume|close-interrupted)) は開発者の Google session + X-Dev-Axis: 1 で X-Device-Dev: 1 付きで届く", async () => {
+    for (const action of ["cancel", "interrupt", "resume", "close-interrupted"]) {
       for (const id of [SESSION, SESSION.toUpperCase()]) {
         const { res, fetchMock } = await devAxisWrite(`/alc-proxy/api/tenko/sessions/${id}/${action}`, "POST");
         expect(res.status).toBe(200);
@@ -717,6 +717,9 @@ describe("handleAlcProxy: 開発者の Google session は X-Dev-Axis: 1 で開�
       ["PATCH", `/alc-proxy/api/tenko/sessions/${SESSION}/resume`],
       ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/interrupt/`],
       ["POST", "/alc-proxy/api/tenko/sessions/not-a-uuid/resume"],
+      ["PUT", `/alc-proxy/api/tenko/sessions/${SESSION}/close-interrupted`],
+      ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/close-interrupted/`],
+      ["POST", "/alc-proxy/api/tenko/sessions/not-a-uuid/close-interrupted"],
       ["PUT", `/alc-proxy/api/tenko/sessions/${SESSION}/cancel`],
       ["DELETE", `/alc-proxy/api/tenko/sessions/${SESSION}/cancel`],
       ["POST", `/alc-proxy/api/tenko/sessions/${SESSION}/x/cancel`],

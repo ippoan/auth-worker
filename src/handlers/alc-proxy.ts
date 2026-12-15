@@ -106,7 +106,9 @@ const DEV_AXIS_WRITABLE: readonly string[] = ["/api/tenko/schedules"];
  * 点呼の取り消し (運行管理者の画面の「期限超過スケジュール」の「取消」、点呼が始まった予定。
  * ユーザー指示 2026-12-13「開発の予定消せるようにして」) と、点呼タブの「中断」「再開」
  * (要件 11・12 を開発用の端末で確かめるため。ユーザー決定 2026-12-14「開ける」) の
- * `POST /api/tenko/sessions/{uuid}/(cancel|interrupt|resume)` だけを開ける。判定 (`judgment`)・
+ * `POST /api/tenko/sessions/{uuid}/(cancel|interrupt|resume|close-interrupted)` だけを開ける。中断で終了
+ * (`close-interrupted`、確認待ちの中断を中断のまま終わらせる口。Refs yhonda-ohishi-alc/alc-app#676) も
+ * 再開と同じ扱いで、開発の軸でも書ける。判定 (`judgment`)・
  * 本人の再開 (`self-resume`)・遠隔への切り替え (`escalate-remote`) は開けないので、
  * `/api/tenko/sessions` を prefix で載せない。点呼の口 (alc-measurements-worker) は `X-Device-Dev` で
  * 開発の軸を分け、RLS (alc-migrations 153) が軸をまたぐ書き込みを断る (Refs ippoan/alc-app#983)
@@ -115,7 +117,7 @@ const DEV_AXIS_WRITABLE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp 
   // id の形は転送先の表 (`lib/alc-backend-route.ts` の `/api/tenko/sessions/{uuid}/(cancel|…)`) と揃える
   {
     method: "POST",
-    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(cancel|interrupt|resume)$/i,
+    pattern: /^\/api\/tenko\/sessions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(cancel|interrupt|resume|close-interrupted)$/i,
   },
 ];
 
