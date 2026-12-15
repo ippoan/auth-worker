@@ -259,6 +259,10 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 測定の名義にする社員 (社員番号 99999「点検用」) を引き、テナントに居なければ alc-people-worker がその場で作る。
  * 管理画面の社員の作成 (`POST /api/employees`) は開けないまま — この口で作れるのは社員番号・名前・役割が固定の 1 人だけで、
  * 端末の送る値では何も決まらない。キオスクの鍵だけ (測定台・運行管理者席には開けない)。
+ *
+ * 点呼の設定 (`GET /api/tenko/settings`、Refs yhonda-ohishi-alc/alc-app#676): 企業設定「体温・血圧が許容幅外のときの動き」
+ * (中断 / 自動で遠隔点呼へ / 取り消し) をキオスクが読み、中断の画面のボタンを出し分ける。**読むだけ** — 設定の変更
+ * (`PUT /api/tenko/settings`) は運行管理者席の鍵 (`TENKO_MANAGER_ROUTES`) だけに残す。
  */
 const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/employees$/ },
@@ -333,6 +337,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "PUT", pattern: /^\/api\/devices\/update-last-login$/ },
   { method: "GET", pattern: /^\/api\/tenko\/driver-info\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/tenko\/dashboard$/ },
+  // 企業設定「体温・血圧が許容幅外のときの動き」を読んで中断ボタンを出し分ける (上の doc。読むだけで PUT は開けない)
+  { method: "GET", pattern: /^\/api\/tenko\/settings$/ },
   { method: "GET", pattern: /^\/api\/tenko\/sessions$/ },
   { method: "GET", pattern: /^\/api\/tenko\/sessions\/[^/]+$/ },
   { method: "POST", pattern: /^\/api\/tenko\/sessions\/[^/]+\/interrupt$/ },
