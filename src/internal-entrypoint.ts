@@ -26,6 +26,7 @@ import {
   forwardAlcTenantRequest,
   type AlcRpcResult,
 } from "./lib/alc-tenant-forward";
+import { deliverDeviceUpload, type DeviceUploadDelivery } from "./lib/mcp-device-events";
 
 /**
  * rust-alc-api へ転送を許可する path。**この 8 本だけ** (呼び手は
@@ -112,6 +113,15 @@ export interface ForwardAlcTenantDataInput {
 export type ForwardAlcTenantDataResult = AlcRpcResult;
 
 export class InternalEntrypoint extends WorkerEntrypoint<Env> {
+  /**
+   * cf-alc-recorder が、端末の画面下の「ログ送信」「画面送信」を R2 に保存した
+   * あとに呼ぶ。MCP events (`alc.device_upload`) の購読者の DO へ記録を渡す
+   * (`lib/mcp-device-events.ts`)。中身は受け取らない。失敗は throw せず戻り値で返す。
+   */
+  async notifyDeviceUpload(notice: unknown): Promise<DeviceUploadDelivery> {
+    return deliverDeviceUpload(this.env, notice);
+  }
+
   /**
    * dtako-scraper-relay (service binding 越し) が rust-alc-api の tenant data 経路
    * (`require_tenant_header`) を叩くための転送。

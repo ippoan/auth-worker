@@ -39,6 +39,7 @@ import {
   loadMeta,
   readRange,
   recordFromGithubEvent,
+  type LogRecord,
 } from "../lib/mcp-events";
 import {
   EventsHub,
@@ -213,6 +214,10 @@ export class McpSession implements DurableObject {
       return this.handlePushEvent(req);
     }
 
+    if (url.pathname === "/__log_event") {
+      return this.handleLogEvent(req);
+    }
+
     if (url.pathname === "/__connect_sse") {
       return this.handleConnectSse(req);
     }
@@ -330,6 +335,26 @@ export class McpSession implements DurableObject {
       logged_seq: logged ? logged.seq : null,
       event_streams: this.events.streamCount,
     });
+  }
+
+  /**
+   * 自分のシステムからの記録 (いまは端末の送信ボタン、`lib/mcp-device-events.ts`) を
+   * 追記ログに足す。body は検査済みの記録 (本文なし)。GitHub と違い WS / SSE の
+   * 旧経路には流さない (MCP events の購読者と read_events だけが読む)。
+   */
+  private async handleLogEvent(req: Request): Promise<Response> {
+    if (req.method !== "POST") {
+      return new Response("Method Not Allowed", { status: 405 });
+    }
+    let rec: unknown;
+    try {
+      rec = await req.json();
+    } catch {
+      return jsonResponse(400, { error: "invalid_json" });
+    }
+    if (!isAlcRecord(rec)) return jsonResponse(400, { error: "invalid_record" });
+    const logged = await this.events.append(rec, null);
+    return jsonResponse(200, { seq: logged.seq, event_streams: this.events.streamCount });
   }
 
   /**
@@ -1378,6 +1403,21 @@ export class McpSession implements DurableObject {
     const v = await this.state.storage.get<string[]>("subs");
     return Array.isArray(v) ? v.slice() : [];
   }
+}
+
+/** `/__log_event` の body が alc の記録の形か (呼び手は同じ worker の
+ *  `deliverDeviceUpload` だけだが、DO の入口でも形を確かめる)。 */
+function isAlcRecord(v: unknown): v is Omit<LogRecord, "seq" | "has_body"> {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    r.source === "alc" &&
+    typeof r.ts === "string" &&
+    typeof r.type === "string" &&
+    typeof r.scope === "string" &&
+    typeof r.ref === "object" &&
+    r.ref !== null
+  );
 }
 
 /** issue #123 / issue #178: WebSocket.readyState を throw 耐性付きで取る helper。

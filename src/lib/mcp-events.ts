@@ -33,11 +33,11 @@ export interface LogRecord {
   seq: number;
   /** 受けた時刻 (ISO 8601)。 */
   ts: string;
-  /** 出どころ。いまは "github" だけ。 */
+  /** 出どころ。"github" (webhook) か "alc" (端末の画面下の送信ボタン)。 */
   source: string;
-  /** 種類。GitHub なら `issue_comment.created` など。 */
+  /** 種類。GitHub なら `issue_comment.created`、alc なら `device.screenshot_sent` など。 */
   type: string;
-  /** 対象。GitHub なら `owner/repo#N`。 */
+  /** 対象。GitHub なら `owner/repo#N`、alc なら `<tenant_id>/<device_id>`。 */
   scope: string;
   /** 本文以外の参照情報 (送り主の login、URL、delivery id など)。 */
   ref: Record<string, string | number>;
@@ -204,6 +204,7 @@ export async function resolveStart(
 // ────────────────────────────────────────────────────────────────────────────
 
 export const GITHUB_ACTIVITY_EVENT = "github.issue_activity";
+export const DEVICE_UPLOAD_EVENT = "alc.device_upload";
 
 /** `events/list` で出す event type。 */
 export const EVENT_TYPES = [
@@ -255,23 +256,91 @@ export const EVENT_TYPES = [
       required: ["total", "by_type", "after_cursor", "until_cursor"],
     },
   },
+  {
+    name: DEVICE_UPLOAD_EVENT,
+    title: "端末の画面下の「ログ送信」「画面送信」",
+    description:
+      "開発用・本番の端末で、画面の下の「ログ送信」「画面送信」が押されて保存された" +
+      "ことを、まとめて 1 件の通知で知らせる。通知に入るのは件数と種類 (device.log_sent / " +
+      "device.screenshot_sent) と端末ごとの件数だけ。保存先 (R2 の key) は `read_events` で、" +
+      "ログの中身・画像はそれぞれの読み出し口 (auth-worker MCP の vein_station_log、" +
+      "device-screenshot) で取りに行く。",
+    delivery: ["push", "poll"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["log", "screenshot"],
+          description: "ログ送信 (log) か画面送信 (screenshot) か。省略で両方。",
+        },
+        device_id: { type: "string", description: "端末の ID で絞る。" },
+      },
+      additionalProperties: false,
+    },
+    payloadSchema: {
+      type: "object",
+      properties: {
+        total: { type: "integer", description: "まとめた件数" },
+        by_type: {
+          type: "object",
+          additionalProperties: { type: "integer" },
+          description: "種類ごとの件数",
+        },
+        by_scope: {
+          type: "object",
+          additionalProperties: { type: "integer" },
+          description: `端末 (<tenant_id>/<device_id>) ごとの件数。多いもの ${MAX_DIGEST_SCOPES} 個まで`,
+        },
+        other_scopes: { type: "integer", description: "by_scope に載らなかった対象の件数の合計" },
+        with_body: { type: "integer", description: "本文 (外の人が書いた文) を持つ件数" },
+        after_cursor: { type: "string", description: "read_events の after に渡す値" },
+        until_cursor: { type: "string", description: "read_events の until に渡す値" },
+      },
+      required: ["total", "by_type", "after_cursor", "until_cursor"],
+    },
+  },
 ] as const;
 
-export interface EventFilter {
-  repo?: string;
-  issue_number?: number;
+export type EventFilter =
+  | { event: typeof GITHUB_ACTIVITY_EVENT; repo?: string; issue_number?: number }
+  | { event: typeof DEVICE_UPLOAD_EVENT; kind?: "log" | "screenshot"; device_id?: string };
+
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9:_.-]{1,128}$/;
+
+function argsObject(args: unknown): Record<string, unknown> | string {
+  if (args === undefined || args === null) return {};
+  if (typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
+  return args as Record<string, unknown>;
+}
+
+function onlyKeys(a: Record<string, unknown>, keys: string[]): string | null {
+  for (const k of Object.keys(a)) if (!keys.includes(k)) return `unknown argument: ${k}`;
+  return null;
 }
 
 /** arguments を検証して絞り込みに変える。不正なら文字列で理由を返す。 */
 export function parseFilter(name: string, args: unknown): EventFilter | string {
-  if (name !== GITHUB_ACTIVITY_EVENT) return "unknown_event";
-  if (args === undefined || args === null) return {};
-  if (typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
-  const a = args as Record<string, unknown>;
-  for (const k of Object.keys(a)) {
-    if (k !== "repo" && k !== "issue_number") return `unknown argument: ${k}`;
+  if (name !== GITHUB_ACTIVITY_EVENT && name !== DEVICE_UPLOAD_EVENT) return "unknown_event";
+  const a = argsObject(args);
+  if (typeof a === "string") return a;
+  if (name === DEVICE_UPLOAD_EVENT) {
+    const bad = onlyKeys(a, ["kind", "device_id"]);
+    if (bad) return bad;
+    const out: EventFilter = { event: DEVICE_UPLOAD_EVENT };
+    if (a.kind !== undefined) {
+      if (a.kind !== "log" && a.kind !== "screenshot") return "kind must be log or screenshot";
+      out.kind = a.kind;
+    }
+    if (a.device_id !== undefined) {
+      if (typeof a.device_id !== "string" || !DEVICE_ID_PATTERN.test(a.device_id)) return "invalid device_id";
+      out.device_id = a.device_id;
+    }
+    return out;
   }
-  const out: EventFilter = {};
+  const bad = onlyKeys(a, ["repo", "issue_number"]);
+  if (bad) return bad;
+  const out: EventFilter = { event: GITHUB_ACTIVITY_EVENT };
   if (a.repo !== undefined) {
     if (typeof a.repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(a.repo)) {
       return "repo must be owner/repo";
@@ -288,7 +357,14 @@ export function parseFilter(name: string, args: unknown): EventFilter | string {
   return out;
 }
 
+const DEVICE_KIND_TYPE = { log: "device.log_sent", screenshot: "device.screenshot_sent" } as const;
+
 export function matchesFilter(r: LogRecord, f: EventFilter): boolean {
+  if (f.event === DEVICE_UPLOAD_EVENT) {
+    if (r.source !== "alc") return false;
+    if (f.kind !== undefined && r.type !== DEVICE_KIND_TYPE[f.kind]) return false;
+    return f.device_id === undefined || r.scope.endsWith(`/${f.device_id}`);
+  }
   if (r.source !== "github") return false;
   if (f.repo === undefined) return true;
   if (f.issue_number === undefined) return r.scope.startsWith(`${f.repo}#`);
@@ -410,6 +486,55 @@ export function recordFromGithubEvent(
   return {
     rec: { ts, source: "github", type, scope: `${owner}/${repo}#${num}`, ref },
     body: text,
+  };
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 端末の送信ボタン → 記録
+// ────────────────────────────────────────────────────────────────────────────
+
+/** recorder から RPC で届く「保存した」知らせ。中身 (ログ本文・画像) は持たない。 */
+export interface DeviceUploadNotice {
+  tenant_id: string;
+  device_id: string;
+  kind: "log" | "screenshot";
+  /** R2 (`CRASH_LOGS`) の key。中身はここから読む。 */
+  r2_key: string;
+  /** 開発用の鍵の端末か。 */
+  dev: boolean;
+  /** 画面送信のときの画面 (URL の path と query)。 */
+  path?: string;
+  /** 大きさ (ログは文字数、画像はバイト数)。 */
+  size?: number;
+}
+
+const UUIDISH = /^[0-9a-fA-F-]{8,64}$/;
+
+/** 形を検査して記録にする。おかしければ null。外の人が書いた文は含まないので本文は無い。 */
+export function recordFromDeviceUpload(
+  n: unknown,
+  now: number = Date.now(),
+): { tenantId: string; rec: Omit<LogRecord, "seq" | "has_body"> } | null {
+  if (typeof n !== "object" || n === null) return null;
+  const v = n as Record<string, unknown>;
+  if (typeof v.tenant_id !== "string" || !UUIDISH.test(v.tenant_id)) return null;
+  if (typeof v.device_id !== "string" || !DEVICE_ID_PATTERN.test(v.device_id)) return null;
+  if (v.kind !== "log" && v.kind !== "screenshot") return null;
+  if (typeof v.r2_key !== "string" || v.r2_key.length > 300) return null;
+  const prefix = v.kind === "log" ? "device-log/" : "device-screenshot/";
+  if (!v.r2_key.startsWith(`${prefix}${v.tenant_id}/${v.device_id}/`)) return null;
+  const ref: Record<string, string | number> = { r2_key: v.r2_key, dev: v.dev === true ? 1 : 0 };
+  if (typeof v.path === "string" && v.path.length <= 300) ref.path = v.path;
+  if (typeof v.size === "number" && Number.isFinite(v.size) && v.size >= 0) ref.size = v.size;
+  return {
+    tenantId: v.tenant_id,
+    rec: {
+      ts: new Date(now).toISOString(),
+      source: "alc",
+      type: DEVICE_KIND_TYPE[v.kind],
+      scope: `${v.tenant_id}/${v.device_id}`,
+      ref,
+    },
   };
 }
 

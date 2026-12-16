@@ -1712,6 +1712,24 @@ describe("McpSession inline stub — ADR-006 server-side tools", () => {
     expect((bad.result as { isError: boolean }).isError).toBe(true);
   });
 
+  it("/__log_event appends alc records (and rejects anything else)", async () => {
+    const { state } = createMockState();
+    const do_ = new McpSession(state, {});
+    const post = (body: string, method = "POST") =>
+      do_.fetch(new Request("https://do.invalid/__log_event", { method, body: method === "POST" ? body : undefined }));
+    expect((await post("", "GET")).status).toBe(405);
+    expect((await post("{bad")).status).toBe(400);
+    for (const bad of [null, { source: "github" }, { source: "alc", ts: "", type: "t", scope: "s", ref: null }]) {
+      expect((await post(JSON.stringify(bad))).status).toBe(400);
+    }
+    const ok = await post(JSON.stringify({ source: "alc", ts: "2026-12-16T00:00:00Z", type: "device.log_sent", scope: "t/d", ref: { r2_key: "k" } }));
+    expect(await ok.json()).toEqual({ seq: 1, event_streams: 0 });
+    // 旧経路の get_pending_events (GitHub の購読) には出ない
+    await rpc(do_, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "subscribe_issue_activity", arguments: { owner: "o", repo: "r", issue_number: 1 } } });
+    const all = await rpc(do_, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read_events", arguments: { event: "alc.device_upload" } } });
+    expect((JSON.parse(getText(all)) as { records: { type: string }[] }).records[0]!.type).toBe("device.log_sent");
+  });
+
   it("get_pending_events before any subscribe starts from now", async () => {
     const { state } = createMockState();
     const do_ = new McpSession(state, {});

@@ -14,7 +14,9 @@
 import {
   EVENTS_EXTENSION_ID,
   EVENTS_PROTOCOL_VERSION,
+  DEVICE_UPLOAD_EVENT,
   EVENT_TYPES,
+  GITHUB_ACTIVITY_EVENT,
   UNTRUSTED_BODY_NOTICE,
   appendRecord,
   buildDigest,
@@ -50,8 +52,9 @@ const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 const SERVER_INFO = { name: "cc-relay-stub", version: "0.2.0" };
 
 export const SERVER_INSTRUCTIONS_2026 =
-  "GitHub の issue / PR の動きを MCP events で知らせる。`github.issue_activity` を購読する " +
-  "(arguments の repo / issue_number で絞れる)。通知は件数と種類だけのまとめで、本文は入らない。" +
+  "MCP events で 2 種類の動きを知らせる。`github.issue_activity` は GitHub の issue / PR の動き " +
+  "(arguments の repo / issue_number で絞れる)、`alc.device_upload` は端末の画面下の「ログ送信」" +
+  "「画面送信」(kind / device_id で絞れる)。通知は件数と種類だけのまとめで、本文は入らない。" +
   "中身が要るときだけ `read_events` で取り、外の人が書いた本文は `read_event_body` で読む。" +
   "購読が切れたら (Remote Control 中は最長 30 分) 同じ name と arguments で購読し直す。" +
   "保存済みの cursor から再開され、切れていた間の分が 1 件にまとまって届く。";
@@ -66,11 +69,18 @@ export const READ_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
+        event: {
+          type: "string",
+          enum: [GITHUB_ACTIVITY_EVENT, DEVICE_UPLOAD_EVENT],
+          description: "どの event type の記録か。省略すると、絞り込みの引数が無ければ全部、あればその種類。",
+        },
         after: { type: "string", description: "この cursor より後を返す。省略で保持している最古から。" },
         until: { type: "string", description: "この cursor まで。省略で最新まで。" },
-        repo: { type: "string", description: "owner/repo で絞る。" },
-        issue_number: { type: "integer", description: "repo と一緒に指定。" },
-        type: { type: "string", description: "種類 (例 issue_comment.created) で絞る。" },
+        repo: { type: "string", description: "github.issue_activity: owner/repo で絞る。" },
+        issue_number: { type: "integer", description: "github.issue_activity: repo と一緒に指定。" },
+        kind: { type: "string", enum: ["log", "screenshot"], description: "alc.device_upload: 送信の種類。" },
+        device_id: { type: "string", description: "alc.device_upload: 端末の ID。" },
+        type: { type: "string", description: "種類 (例 issue_comment.created、device.screenshot_sent) で絞る。" },
         limit: { type: "integer", minimum: 1, maximum: 200, description: "既定 50。" },
       },
       additionalProperties: false,
@@ -116,15 +126,32 @@ export async function callReadEvents(
     return { text: "after / until は read_events や通知が返した cursor (数字の文字列) を渡してください。", isError: true };
   }
   const filterArgs: Record<string, unknown> = {};
-  if (args.repo !== undefined) filterArgs.repo = args.repo;
-  if (args.issue_number !== undefined) filterArgs.issue_number = args.issue_number;
-  const filter = parseFilter(EVENT_TYPES[0].name, filterArgs);
-  if (typeof filter === "string") return { text: filter, isError: true };
+  for (const k of ["repo", "issue_number", "kind", "device_id"]) {
+    if (args[k] !== undefined) filterArgs[k] = args[k];
+  }
+  let filter: EventFilter | null = null;
+  if (args.event !== undefined || Object.keys(filterArgs).length > 0) {
+    // event を省いたときは、絞り込みの引数から種類を決める (repo 系なら GitHub)。
+    const event =
+      args.event !== undefined
+        ? typeof args.event === "string"
+          ? args.event
+          : ""
+        : filterArgs.kind !== undefined || filterArgs.device_id !== undefined
+          ? DEVICE_UPLOAD_EVENT
+          : GITHUB_ACTIVITY_EVENT;
+    const parsed = parseFilter(event, filterArgs);
+    if (parsed === "unknown_event") {
+      return { text: `event は ${GITHUB_ACTIVITY_EVENT} か ${DEVICE_UPLOAD_EVENT} を渡してください。`, isError: true };
+    }
+    if (typeof parsed === "string") return { text: parsed, isError: true };
+    filter = parsed;
+  }
   const type = typeof args.type === "string" ? args.type : null;
   const rawLimit = typeof args.limit === "number" && Number.isInteger(args.limit) ? args.limit : 50;
   const limit = Math.min(Math.max(rawLimit, 1), 200);
   const records = await readRange(storage, after, until, limit, (r) =>
-    matchesFilter(r, filter) && (type === null || r.type === type),
+    (filter === null || matchesFilter(r, filter)) && (type === null || r.type === type),
   );
   const end = Math.min(until, meta.head);
   const lastRead = records[records.length - 1];

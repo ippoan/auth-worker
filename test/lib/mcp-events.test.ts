@@ -14,6 +14,7 @@ import {
   parseFilter,
   readBody,
   readRange,
+  recordFromDeviceUpload,
   recordFromGithubEvent,
   resolveStart,
   type EventLogStorage,
@@ -149,8 +150,8 @@ describe("filter", () => {
 
   it("parses arguments", () => {
     expect(parseFilter("nope", {})).toBe("unknown_event");
-    expect(parseFilter("github.issue_activity", undefined)).toEqual({});
-    expect(parseFilter("github.issue_activity", null)).toEqual({});
+    expect(parseFilter("github.issue_activity", undefined)).toEqual({ event: "github.issue_activity" });
+    expect(parseFilter("github.issue_activity", null)).toEqual({ event: "github.issue_activity" });
     expect(parseFilter("github.issue_activity", [])).toBe("arguments must be an object");
     expect(parseFilter("github.issue_activity", "x")).toBe("arguments must be an object");
     expect(parseFilter("github.issue_activity", { x: 1 })).toBe("unknown argument: x");
@@ -163,18 +164,38 @@ describe("filter", () => {
       );
     }
     expect(parseFilter("github.issue_activity", { repo: "o/r", issue_number: 3 })).toEqual({
+      event: "github.issue_activity",
       repo: "o/r",
       issue_number: 3,
     });
   });
 
   it("matches records", () => {
-    expect(matchesFilter(r("o/r#1", "alc"), {})).toBe(false);
-    expect(matchesFilter(r("o/r#1"), {})).toBe(true);
-    expect(matchesFilter(r("o/r#1"), { repo: "o/r" })).toBe(true);
-    expect(matchesFilter(r("o/rx#1"), { repo: "o/r" })).toBe(false);
-    expect(matchesFilter(r("o/r#1"), { repo: "o/r", issue_number: 1 })).toBe(true);
-    expect(matchesFilter(r("o/r#12"), { repo: "o/r", issue_number: 1 })).toBe(false);
+    const g = "github.issue_activity" as const;
+    expect(matchesFilter(r("o/r#1", "alc"), { event: g })).toBe(false);
+    expect(matchesFilter(r("o/r#1"), { event: g })).toBe(true);
+    expect(matchesFilter(r("o/r#1"), { event: g, repo: "o/r" })).toBe(true);
+    expect(matchesFilter(r("o/rx#1"), { event: g, repo: "o/r" })).toBe(false);
+    expect(matchesFilter(r("o/r#1"), { event: g, repo: "o/r", issue_number: 1 })).toBe(true);
+    expect(matchesFilter(r("o/r#12"), { event: g, repo: "o/r", issue_number: 1 })).toBe(false);
+  });
+
+  it("parses and matches device upload filters", () => {
+    const d = "alc.device_upload" as const;
+    expect(parseFilter(d, undefined)).toEqual({ event: d });
+    expect(parseFilter(d, "x")).toBe("arguments must be an object");
+    expect(parseFilter(d, { repo: "o/r" })).toBe("unknown argument: repo");
+    expect(parseFilter(d, { kind: "video" })).toBe("kind must be log or screenshot");
+    expect(parseFilter(d, { device_id: "a b" })).toBe("invalid device_id");
+    expect(parseFilter(d, { device_id: 1 })).toBe("invalid device_id");
+    expect(parseFilter(d, { kind: "log", device_id: "alarm:00ff" })).toEqual({ event: d, kind: "log", device_id: "alarm:00ff" });
+    const rec = (type: string, scope = "t/alarm:00ff", source = "alc") =>
+      ({ seq: 1, ts: "", source, type, scope, ref: {}, has_body: false }) as LogRecord;
+    expect(matchesFilter(rec("device.log_sent", "t/x", "github"), { event: d })).toBe(false);
+    expect(matchesFilter(rec("device.log_sent"), { event: d })).toBe(true);
+    expect(matchesFilter(rec("device.log_sent"), { event: d, kind: "screenshot" })).toBe(false);
+    expect(matchesFilter(rec("device.screenshot_sent"), { event: d, kind: "screenshot", device_id: "alarm:00ff" })).toBe(true);
+    expect(matchesFilter(rec("device.screenshot_sent"), { event: d, device_id: "other" })).toBe(false);
   });
 });
 
@@ -254,5 +275,43 @@ describe("recordFromGithubEvent", () => {
     expect(out.body).toBeNull();
     expect(out.rec.ref).toEqual({});
     expect(typeof out.rec.ts).toBe("string");
+  });
+});
+
+describe("recordFromDeviceUpload", () => {
+  const T = "11111111-1111-1111-1111-111111111111";
+  const ok = { tenant_id: T, device_id: "alarm:00ff", kind: "screenshot", r2_key: `device-screenshot/${T}/alarm:00ff/1.png`, dev: true, path: "/kiosk", size: 10 };
+
+  it("builds a body-less record", () => {
+    expect(recordFromDeviceUpload(ok, 0)).toEqual({
+      tenantId: T,
+      rec: {
+        ts: "1970-01-01T00:00:00.000Z",
+        source: "alc",
+        type: "device.screenshot_sent",
+        scope: `${T}/alarm:00ff`,
+        ref: { r2_key: ok.r2_key, dev: 1, path: "/kiosk", size: 10 },
+      },
+    });
+    const log = recordFromDeviceUpload({ tenant_id: T, device_id: "d1", kind: "log", r2_key: `device-log/${T}/d1/1-kiosk.json`, path: "x".repeat(301), size: -1 })!;
+    expect(log.rec.type).toBe("device.log_sent");
+    expect(log.rec.ref).toEqual({ r2_key: `device-log/${T}/d1/1-kiosk.json`, dev: 0 });
+    expect(typeof recordFromDeviceUpload(ok)!.rec.ts).toBe("string");
+  });
+
+  it("rejects bad notices", () => {
+    for (const bad of [
+      null,
+      "x",
+      { ...ok, tenant_id: "t" },
+      { ...ok, device_id: "a b" },
+      { ...ok, kind: "video" },
+      { ...ok, r2_key: 1 },
+      { ...ok, r2_key: "x".repeat(301) },
+      { ...ok, r2_key: `device-log/${T}/alarm:00ff/1.png` },
+      { ...ok, r2_key: `device-screenshot/other/alarm:00ff/1.png` },
+    ]) {
+      expect(recordFromDeviceUpload(bad)).toBeNull();
+    }
   });
 });

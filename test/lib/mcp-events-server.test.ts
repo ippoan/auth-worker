@@ -316,9 +316,16 @@ describe("read tools", () => {
     const typed = JSON.parse((await callReadEvents(st, { type: "a", repo: "o/r", issue_number: 1, limit: 0.5 })).text);
     expect(typed.records).toHaveLength(2);
     expect((await callReadEvents(st, { repo: "bad" })).isError).toBe(true);
+    expect((await callReadEvents(st, { event: "nope" })).isError).toBe(true);
+    expect((await callReadEvents(st, { event: 1 })).isError).toBe(true);
+    await appendRecord(st, { ts: "", source: "alc", type: "device.log_sent", scope: "t/d1", ref: {} }, null);
+    const dev = JSON.parse((await callReadEvents(st, { event: "alc.device_upload", kind: "log" })).text);
+    expect(JSON.parse((await callReadEvents(st, { device_id: "d1" })).text).records).toHaveLength(1);
+    expect(dev.records.map((r: { seq: number }) => r.seq)).toEqual([7]);
+    expect(JSON.parse((await callReadEvents(st, {})).text).records).toHaveLength(7);
     expect((await callReadEvents(st, { until: "z" })).isError).toBe(true);
     expect((await callReadEvents(st, { after: null })).isError).toBe(true);
-    await st.put("evlog_meta", { head: 6, floor: 4 });
+    await st.put("evlog_meta", { head: 7, floor: 4 });
     expect(JSON.parse((await callReadEvents(st, { after: "0" })).text).truncated).toBe(true);
   });
 
