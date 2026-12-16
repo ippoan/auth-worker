@@ -585,3 +585,9 @@ describe("InternalEntrypoint#forwardAlcTenantData → 週 1 の車両点検メ�
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("InternalEntrypoint.notifyDeviceUpload", () => {
+  it("delegates to deliverDeviceUpload (bad notice → invalid_notice, no lookup)", async () => {
+    expect(await rpc().notifyDeviceUpload({ kind: "x" })).toEqual({ delivered: false, reason: "invalid_notice" });
+  });
+});
