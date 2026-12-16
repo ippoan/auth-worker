@@ -225,7 +225,7 @@ describe("EventsHub push stream", () => {
     vi.useFakeTimers();
     const st = memStorage();
     const hub = new EventsHub(st, 10);
-    const res = await hub.openStream(1, "github.issue_activity", { repo: "o/r", issue_number: 1 }, null, undefined, 1);
+    const res = await hub.openStream(1, "github.issue_activity", { event: "github.issue_activity", repo: "o/r", issue_number: 1 }, null, undefined, 1);
     const sse = sseReader(res);
     expect((await sse.next()).params).toMatchObject({ cursor: "0", heartbeatMs: MIN_HEARTBEAT_MS });
     await hub.append(gh(2), null);
@@ -241,7 +241,7 @@ describe("EventsHub push stream", () => {
     const st = memStorage();
     await st.put("evlog_meta", { head: 300, floor: 201 });
     const hub = new EventsHub(st, 5);
-    const res = await hub.openStream(2, "github.issue_activity", {}, 3, undefined, 10_000_000);
+    const res = await hub.openStream(2, "github.issue_activity", { event: "github.issue_activity" }, 3, undefined, 10_000_000);
     const sse = sseReader(res);
     expect((await sse.next()).params).toMatchObject({ cursor: "200", truncated: true, heartbeatMs: MAX_HEARTBEAT_MS });
 
@@ -256,7 +256,7 @@ describe("EventsHub push stream", () => {
   it("ignores a non-numeric heartbeat suggestion", async () => {
     const st = memStorage();
     const hub = new EventsHub(st);
-    const res = await hub.openStream(3, "github.issue_activity", {}, null, undefined, "fast");
+    const res = await hub.openStream(3, "github.issue_activity", { event: "github.issue_activity" }, null, undefined, "fast");
     const sse = sseReader(res);
     expect((await sse.next()).params).toMatchObject({ heartbeatMs: DEFAULT_HEARTBEAT_MS });
     await sse.reader.cancel();
@@ -272,7 +272,7 @@ describe("EventsHub cleanup", () => {
     vi.useFakeTimers();
     const st = memStorage();
     const hub = new EventsHub(st, 60_000);
-    const res = await hub.openStream(4, "github.issue_activity", {}, null, undefined, MIN_HEARTBEAT_MS);
+    const res = await hub.openStream(4, "github.issue_activity", { event: "github.issue_activity" }, null, undefined, MIN_HEARTBEAT_MS);
     const sse = sseReader(res);
     await sse.next();
     await sse.reader.cancel();
@@ -285,7 +285,7 @@ describe("EventsHub cleanup", () => {
     const st = memStorage();
     const hub = new EventsHub(st, 60_000);
     // 読まないので、active と次の event の 2 つの write が溜まったままになる
-    const res = await hub.openStream(5, "github.issue_activity", {}, null, undefined, MIN_HEARTBEAT_MS);
+    const res = await hub.openStream(5, "github.issue_activity", { event: "github.issue_activity" }, null, undefined, MIN_HEARTBEAT_MS);
     await hub.append(gh(1), null);
     await hub.flushAll();
     await res.body!.cancel();
