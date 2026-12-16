@@ -48,9 +48,9 @@ describe("deliverDeviceUpload", () => {
     });
   });
 
-  it("drops events for tenants nobody subscribed to", async () => {
+  it("drops events when gh_org:ippoan is missing or broken", async () => {
     const d = ns(new Response("{}"));
-    for (const k of [kv({}), kv({ [`mcp_tenant:${T}`]: "bad login!" }), kv({}, true)]) {
+    for (const k of [kv({}), kv({ ["gh_org:ippoan"]: "bad login!" }), kv({}, true)]) {
       expect(await deliverDeviceUpload(env({ AUTH_CONFIG: k, MCP_SESSION_DO: d.namespace }), notice)).toEqual({
         delivered: false,
         reason: "no_subscriber",
@@ -61,18 +61,18 @@ describe("deliverDeviceUpload", () => {
 
   it("posts the record (no content) to the subscriber's DO", async () => {
     const d = ns(new Response(JSON.stringify({ seq: 4 })));
-    const r = await deliverDeviceUpload(env({ AUTH_CONFIG: kv({ [`mcp_tenant:${T}`]: "someone" }), MCP_SESSION_DO: d.namespace }), notice);
+    const r = await deliverDeviceUpload(env({ AUTH_CONFIG: kv({ ["gh_org:ippoan"]: "someone" }), MCP_SESSION_DO: d.namespace }), notice);
     expect(r).toEqual({ delivered: true, seq: 4 });
     expect(d.namespace.idFromName).toHaveBeenCalledWith("someone");
     const req = d.fetch.mock.calls[0]![0];
     expect(new URL(req.url).pathname).toBe("/__log_event");
     expect(await req.json()).toMatchObject({ source: "alc", type: "device.log_sent", scope: `${T}/alarm:00ff` });
     const noSeq = ns(new Response("{}"));
-    expect(await deliverDeviceUpload(env({ AUTH_CONFIG: kv({ [`mcp_tenant:${T}`]: "someone" }), MCP_SESSION_DO: noSeq.namespace }), notice)).toEqual({ delivered: true, seq: null });
+    expect(await deliverDeviceUpload(env({ AUTH_CONFIG: kv({ ["gh_org:ippoan"]: "someone" }), MCP_SESSION_DO: noSeq.namespace }), notice)).toEqual({ delivered: true, seq: null });
   });
 
   it("reports DO failures", async () => {
-    const k = kv({ [`mcp_tenant:${T}`]: "someone" });
+    const k = kv({ ["gh_org:ippoan"]: "someone" });
     for (const res of [new Response("x", { status: 500 }), new Error("boom")]) {
       expect(await deliverDeviceUpload(env({ AUTH_CONFIG: k, MCP_SESSION_DO: ns(res).namespace }), notice)).toEqual({
         delivered: false,
