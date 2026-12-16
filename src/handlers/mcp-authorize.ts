@@ -30,6 +30,7 @@
  * 認証完了 callback は `/mcp/auth_callback` (handlers/mcp-auth-callback.ts)。
  */
 
+import { isRegisteredRedirectUri } from "../lib/mcp-redirect";
 import type { Env } from "../index";
 import { jsonResponse } from "../lib/errors";
 import {
@@ -118,7 +119,7 @@ export async function handleMcpAuthorize(
   if (!client) {
     return jsonResponse({ error: "invalid_client", error_description: "client_id not found" }, 400);
   }
-  if (!redirect_uri || !client.redirect_uris.includes(redirect_uri)) {
+  if (!isRegisteredRedirectUri(client.redirect_uris, redirect_uri)) {
     return jsonResponse({ error: "invalid_request", error_description: "redirect_uri not registered for this client" }, 400);
   }
 
