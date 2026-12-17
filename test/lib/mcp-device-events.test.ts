@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createMockEnv } from "../helpers/mock-env";
-import { deliverDeviceUpload } from "../../src/lib/mcp-device-events";
+import { deliverDeviceUpload, deliverReleasePending, deliverWorkflowRun } from "../../src/lib/mcp-device-events";
 
 const T = "11111111-1111-1111-1111-111111111111";
 const notice = { tenant_id: T, device_id: "alarm:00ff", kind: "log", r2_key: `device-log/${T}/alarm:00ff/1-kiosk.json` };
@@ -79,5 +79,29 @@ describe("deliverDeviceUpload", () => {
         reason: "do_failed",
       });
     }
+  });
+});
+
+describe("deliverWorkflowRun / deliverReleasePending", () => {
+  it("routes by the repo owner via gh_org:<owner>", async () => {
+    const d = ns(new Response(JSON.stringify({ seq: 9 })));
+    const k = kv({ "gh_org:ohishi-exp": "someone" });
+    const e = env({ AUTH_CONFIG: k, MCP_SESSION_DO: d.namespace });
+    expect(await deliverWorkflowRun(e, { repo: "ohishi-exp/nuxt-dtako-admin", run_id: 1, status: "in_progress" })).toEqual({ delivered: true, seq: 9 });
+    expect(k.get).toHaveBeenCalledWith("gh_org:ohishi-exp");
+    const req = d.fetch.mock.calls[0]![0];
+    expect(await req.json()).toMatchObject({ source: "github_actions", type: "workflow_run.in_progress", scope: "ohishi-exp/nuxt-dtako-admin" });
+    const d2 = ns(new Response(JSON.stringify({ seq: 10 })));
+    const e2 = env({ AUTH_CONFIG: k, MCP_SESSION_DO: d2.namespace });
+    expect(await deliverReleasePending(e2, { repo: "ohishi-exp/x", change: "added", tag: "v1" })).toEqual({ delivered: true, seq: 10 });
+  });
+
+  it("drops unmapped owners and bad notices", async () => {
+    const d = ns(new Response("{}"));
+    const e = env({ AUTH_CONFIG: kv({}), MCP_SESSION_DO: d.namespace });
+    expect(await deliverWorkflowRun(e, { repo: "nobody/r", run_id: 1, status: "in_progress" })).toEqual({ delivered: false, reason: "no_subscriber" });
+    expect(await deliverWorkflowRun(e, { repo: "o/r" })).toEqual({ delivered: false, reason: "invalid_notice" });
+    expect(await deliverReleasePending(e, { repo: "o/r" })).toEqual({ delivered: false, reason: "invalid_notice" });
+    expect(d.fetch).not.toHaveBeenCalled();
   });
 });

@@ -1737,8 +1737,15 @@ describe("McpSession inline stub — ADR-006 server-side tools", () => {
     for (const bad of [null, { source: "github" }, { source: "alc", ts: "", type: "t", scope: "s", ref: null }]) {
       expect((await post(JSON.stringify(bad))).status).toBe(400);
     }
+    // ci-dashboard 由来の 2 種類も受ける
+    for (const source of ["github_actions", "release_wave"]) {
+      expect((await post(JSON.stringify({ source, ts: "", type: "t", scope: "o/r", ref: {} }))).status).toBe(200);
+    }
+    for (const bad of [{ source: "nope", ts: "", type: "t", scope: "s", ref: {} }]) {
+      expect((await post(JSON.stringify(bad))).status).toBe(400);
+    }
     const ok = await post(JSON.stringify({ source: "alc", ts: "2026-12-16T00:00:00Z", type: "device.log_sent", scope: "t/d", ref: { r2_key: "k" } }));
-    expect(await ok.json()).toEqual({ seq: 1, event_streams: 0 });
+    expect(await ok.json()).toEqual({ seq: 3, event_streams: 0 });
     // 旧経路の get_pending_events (GitHub の購読) には出ない
     await rpc(do_, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "subscribe_issue_activity", arguments: { owner: "o", repo: "r", issue_number: 1 } } });
     const all = await rpc(do_, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read_events", arguments: { event: "alc.device_upload" } } });

@@ -33,6 +33,7 @@ import {
   type EventLogStorage,
   type LogRecord,
 } from "./mcp-events";
+import { RELEASE_PENDING_EVENT, WORKFLOW_RUN_EVENT } from "./mcp-ci-events";
 import {
   SKILLS_EXTENSION_ID,
   USAGE_SKILL_RESOURCE,
@@ -59,9 +60,11 @@ const UNSUPPORTED_PROTOCOL_VERSION = -32022;
 const SERVER_INFO = { name: "cc-relay-stub", version: "0.2.0" };
 
 export const SERVER_INSTRUCTIONS_2026 =
-  "MCP events で 2 種類の動きを知らせる。`github.issue_activity` は GitHub の issue / PR の動き " +
-  "(arguments の repo / issue_number で絞れる)、`alc.device_upload` は端末の画面下の「ログ送信」" +
-  "「画面送信」(kind / device_id で絞れる)。通知は件数と種類だけのまとめで、本文は入らない。" +
+  "MCP events で 4 種類の動きを知らせる。`github.issue_activity` は GitHub の issue / PR の動き " +
+  "(repo / issue_number で絞れる)、`alc.device_upload` は端末の画面下の「ログ送信」「画面送信」" +
+  "(kind / device_id)、`github.workflow_run` は GitHub Actions の run の動き出しと完了 (repo / branch / " +
+  "workflow / conclusion)、`release.pending_flip` は Release Wave の切り替え待ちの増減 (repo / change)。" +
+  "通知は件数と種類だけのまとめで、本文は入らない。" +
   "中身が要るときだけ `read_events` で取り、外の人が書いた本文は `read_event_body` で読む。" +
   "購読が切れたら (Remote Control 中は最長 30 分) 同じ name と arguments で購読し直す。" +
   "保存済みの cursor から再開され、切れていた間の分が 1 件にまとまって届く。" +
@@ -79,7 +82,7 @@ export const READ_TOOLS = [
       properties: {
         event: {
           type: "string",
-          enum: [GITHUB_ACTIVITY_EVENT, DEVICE_UPLOAD_EVENT],
+          enum: [GITHUB_ACTIVITY_EVENT, DEVICE_UPLOAD_EVENT, WORKFLOW_RUN_EVENT, RELEASE_PENDING_EVENT],
           description: "どの event type の記録か。省略すると、絞り込みの引数が無ければ全部、あればその種類。",
         },
         after: { type: "string", description: "この cursor より後を返す。省略で保持している最古から。" },
@@ -88,6 +91,14 @@ export const READ_TOOLS = [
         issue_number: { type: "integer", description: "github.issue_activity: repo と一緒に指定。" },
         kind: { type: "string", enum: ["log", "screenshot"], description: "alc.device_upload: 送信の種類。" },
         device_id: { type: "string", description: "alc.device_upload: 端末の ID。" },
+        branch: { type: "string", description: "github.workflow_run: branch 名。" },
+        workflow: { type: "string", description: "github.workflow_run: workflow 名。" },
+        conclusion: {
+          type: "string",
+          enum: ["any", "completed", "failed"],
+          description: "github.workflow_run: 既定 any (動き出しも完了も)。",
+        },
+        change: { type: "string", enum: ["added", "cleared"], description: "release.pending_flip: 増えた / 消えた。" },
         type: { type: "string", description: "種類 (例 issue_comment.created、device.screenshot_sent) で絞る。" },
         limit: { type: "integer", minimum: 1, maximum: 200, description: "既定 50。" },
       },
@@ -134,23 +145,31 @@ export async function callReadEvents(
     return { text: "after / until は read_events や通知が返した cursor (数字の文字列) を渡してください。", isError: true };
   }
   const filterArgs: Record<string, unknown> = {};
-  for (const k of ["repo", "issue_number", "kind", "device_id"]) {
+  for (const k of ["repo", "issue_number", "kind", "device_id", "branch", "workflow", "conclusion", "change"]) {
     if (args[k] !== undefined) filterArgs[k] = args[k];
   }
   let filter: EventFilter | null = null;
   if (args.event !== undefined || Object.keys(filterArgs).length > 0) {
-    // event を省いたときは、絞り込みの引数から種類を決める (repo 系なら GitHub)。
+    // event を省いたときは、絞り込みの引数から種類を決める (repo / issue_number だけなら GitHub の issue)。
+    const has = (...ks: string[]) => ks.some((k) => filterArgs[k] !== undefined);
     const event =
       args.event !== undefined
         ? typeof args.event === "string"
           ? args.event
           : ""
-        : filterArgs.kind !== undefined || filterArgs.device_id !== undefined
+        : has("kind", "device_id")
           ? DEVICE_UPLOAD_EVENT
-          : GITHUB_ACTIVITY_EVENT;
+          : has("branch", "workflow", "conclusion")
+            ? WORKFLOW_RUN_EVENT
+            : has("change")
+              ? RELEASE_PENDING_EVENT
+              : GITHUB_ACTIVITY_EVENT;
     const parsed = parseFilter(event, filterArgs);
     if (parsed === "unknown_event") {
-      return { text: `event は ${GITHUB_ACTIVITY_EVENT} か ${DEVICE_UPLOAD_EVENT} を渡してください。`, isError: true };
+      return {
+        text: `event は ${[GITHUB_ACTIVITY_EVENT, DEVICE_UPLOAD_EVENT, WORKFLOW_RUN_EVENT, RELEASE_PENDING_EVENT].join(" / ")} のどれかを渡してください。`,
+        isError: true,
+      };
     }
     if (typeof parsed === "string") return { text: parsed, isError: true };
     filter = parsed;

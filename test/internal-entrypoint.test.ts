@@ -591,3 +591,10 @@ describe("InternalEntrypoint.notifyDeviceUpload", () => {
     expect(await rpc().notifyDeviceUpload({ kind: "x" })).toEqual({ delivered: false, reason: "invalid_notice" });
   });
 });
+
+describe("InternalEntrypoint.notifyWorkflowRun / notifyReleasePending", () => {
+  it("delegates (bad notice → invalid_notice)", async () => {
+    expect(await rpc().notifyWorkflowRun({})).toEqual({ delivered: false, reason: "invalid_notice" });
+    expect(await rpc().notifyReleasePending({})).toEqual({ delivered: false, reason: "invalid_notice" });
+  });
+});
