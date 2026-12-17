@@ -353,7 +353,7 @@ export class McpSession implements DurableObject {
     } catch {
       return jsonResponse(400, { error: "invalid_json" });
     }
-    if (!isAlcRecord(rec)) return jsonResponse(400, { error: "invalid_record" });
+    if (!isLogEventRecord(rec)) return jsonResponse(400, { error: "invalid_record" });
     const logged = await this.events.append(rec, null);
     return jsonResponse(200, { seq: logged.seq, event_streams: this.events.streamCount });
   }
@@ -1415,13 +1415,16 @@ export class McpSession implements DurableObject {
   }
 }
 
-/** `/__log_event` の body が alc の記録の形か (呼び手は同じ worker の
+/** `/__log_event` で受ける記録の出どころ (GitHub webhook の "github" は `/__push_event` 側)。 */
+const LOG_EVENT_SOURCES = new Set(["alc", "github_actions", "release_wave"]);
+
+/** `/__log_event` の body が記録の形か (呼び手は同じ worker の
  *  `deliverDeviceUpload` だけだが、DO の入口でも形を確かめる)。 */
-function isAlcRecord(v: unknown): v is Omit<LogRecord, "seq" | "has_body"> {
+function isLogEventRecord(v: unknown): v is Omit<LogRecord, "seq" | "has_body"> {
   if (typeof v !== "object" || v === null) return false;
   const r = v as Record<string, unknown>;
   return (
-    r.source === "alc" &&
+    LOG_EVENT_SOURCES.has(r.source as string) &&
     typeof r.ts === "string" &&
     typeof r.type === "string" &&
     typeof r.scope === "string" &&

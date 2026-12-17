@@ -360,11 +360,17 @@ describe("read tools", () => {
     await appendRecord(st, { ts: "", source: "alc", type: "device.log_sent", scope: "t/d1", ref: {} }, null);
     const dev = JSON.parse((await callReadEvents(st, { event: "alc.device_upload", kind: "log" })).text);
     expect(JSON.parse((await callReadEvents(st, { device_id: "d1" })).text).records).toHaveLength(1);
+    await appendRecord(st, { ts: "", source: "github_actions", type: "workflow_run.failure", scope: "o/r", ref: { branch: "main" } }, null);
+    await appendRecord(st, { ts: "", source: "release_wave", type: "pending.added", scope: "o/r", ref: {} }, null);
+    expect(JSON.parse((await callReadEvents(st, { branch: "main" })).text).records).toHaveLength(1);
+    expect(JSON.parse((await callReadEvents(st, { conclusion: "failed" })).text).records).toHaveLength(1);
+    expect(JSON.parse((await callReadEvents(st, { change: "added" })).text).records).toHaveLength(1);
+    expect(JSON.parse((await callReadEvents(st, { event: "release.pending_flip" })).text).records).toHaveLength(1);
     expect(dev.records.map((r: { seq: number }) => r.seq)).toEqual([7]);
-    expect(JSON.parse((await callReadEvents(st, {})).text).records).toHaveLength(7);
+    expect(JSON.parse((await callReadEvents(st, {})).text).records).toHaveLength(9);
     expect((await callReadEvents(st, { until: "z" })).isError).toBe(true);
     expect((await callReadEvents(st, { after: null })).isError).toBe(true);
-    await st.put("evlog_meta", { head: 7, floor: 4 });
+    await st.put("evlog_meta", { head: 9, floor: 4 });
     expect(JSON.parse((await callReadEvents(st, { after: "0" })).text).truncated).toBe(true);
   });
 

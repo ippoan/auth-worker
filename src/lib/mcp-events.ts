@@ -203,6 +203,18 @@ export async function resolveStart(
 // event types と絞り込み
 // ────────────────────────────────────────────────────────────────────────────
 
+import {
+  CI_EVENT_TYPES,
+  RELEASE_PENDING_EVENT,
+  WORKFLOW_RUN_EVENT,
+  matchesReleasePending,
+  matchesWorkflowRun,
+  parseReleasePendingFilter,
+  parseWorkflowRunFilter,
+  type ReleasePendingFilter,
+  type WorkflowRunFilter,
+} from "./mcp-ci-events";
+
 export const GITHUB_ACTIVITY_EVENT = "github.issue_activity";
 export const DEVICE_UPLOAD_EVENT = "alc.device_upload";
 
@@ -300,11 +312,14 @@ export const EVENT_TYPES = [
       required: ["total", "by_type", "after_cursor", "until_cursor"],
     },
   },
+  ...CI_EVENT_TYPES,
 ] as const;
 
 export type EventFilter =
   | { event: typeof GITHUB_ACTIVITY_EVENT; repo?: string; issue_number?: number }
-  | { event: typeof DEVICE_UPLOAD_EVENT; kind?: "log" | "screenshot"; device_id?: string };
+  | { event: typeof DEVICE_UPLOAD_EVENT; kind?: "log" | "screenshot"; device_id?: string }
+  | WorkflowRunFilter
+  | ReleasePendingFilter;
 
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9:_.-]{1,128}$/;
 
@@ -321,9 +336,18 @@ function onlyKeys(a: Record<string, unknown>, keys: string[]): string | null {
 
 /** arguments を検証して絞り込みに変える。不正なら文字列で理由を返す。 */
 export function parseFilter(name: string, args: unknown): EventFilter | string {
-  if (name !== GITHUB_ACTIVITY_EVENT && name !== DEVICE_UPLOAD_EVENT) return "unknown_event";
+  if (
+    name !== GITHUB_ACTIVITY_EVENT &&
+    name !== DEVICE_UPLOAD_EVENT &&
+    name !== WORKFLOW_RUN_EVENT &&
+    name !== RELEASE_PENDING_EVENT
+  ) {
+    return "unknown_event";
+  }
   const a = argsObject(args);
   if (typeof a === "string") return a;
+  if (name === WORKFLOW_RUN_EVENT) return parseWorkflowRunFilter(a);
+  if (name === RELEASE_PENDING_EVENT) return parseReleasePendingFilter(a);
   if (name === DEVICE_UPLOAD_EVENT) {
     const bad = onlyKeys(a, ["kind", "device_id"]);
     if (bad) return bad;
@@ -360,6 +384,8 @@ export function parseFilter(name: string, args: unknown): EventFilter | string {
 const DEVICE_KIND_TYPE = { log: "device.log_sent", screenshot: "device.screenshot_sent" } as const;
 
 export function matchesFilter(r: LogRecord, f: EventFilter): boolean {
+  if (f.event === WORKFLOW_RUN_EVENT) return matchesWorkflowRun(r, f);
+  if (f.event === RELEASE_PENDING_EVENT) return matchesReleasePending(r, f);
   if (f.event === DEVICE_UPLOAD_EVENT) {
     if (r.source !== "alc") return false;
     if (f.kind !== undefined && r.type !== DEVICE_KIND_TYPE[f.kind]) return false;

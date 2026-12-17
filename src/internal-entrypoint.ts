@@ -26,7 +26,12 @@ import {
   forwardAlcTenantRequest,
   type AlcRpcResult,
 } from "./lib/alc-tenant-forward";
-import { deliverDeviceUpload, type DeviceUploadDelivery } from "./lib/mcp-device-events";
+import {
+  deliverDeviceUpload,
+  deliverReleasePending,
+  deliverWorkflowRun,
+  type DeviceUploadDelivery,
+} from "./lib/mcp-device-events";
 
 /**
  * rust-alc-api へ転送を許可する path。**この 8 本だけ** (呼び手は
@@ -120,6 +125,16 @@ export class InternalEntrypoint extends WorkerEntrypoint<Env> {
    */
   async notifyDeviceUpload(notice: unknown): Promise<DeviceUploadDelivery> {
     return deliverDeviceUpload(this.env, notice);
+  }
+
+  /** ci-dashboard (CIDashboardHub) が、run が動き出した・完了した瞬間に呼ぶ (`github.workflow_run`)。 */
+  async notifyWorkflowRun(notice: unknown): Promise<DeviceUploadDelivery> {
+    return deliverWorkflowRun(this.env, notice);
+  }
+
+  /** ci-dashboard (ReleaseWaveHub) が、切り替え待ちが増えた・消えたときに呼ぶ (`release.pending_flip`)。 */
+  async notifyReleasePending(notice: unknown): Promise<DeviceUploadDelivery> {
+    return deliverReleasePending(this.env, notice);
   }
 
   /**
