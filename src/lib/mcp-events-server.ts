@@ -33,6 +33,13 @@ import {
   type EventLogStorage,
   type LogRecord,
 } from "./mcp-events";
+import {
+  SKILLS_EXTENSION_ID,
+  USAGE_SKILL_RESOURCE,
+  USAGE_SKILL_URI,
+  readSkillResource,
+  usageSkillEntry,
+} from "./mcp-skills";
 
 /** 記録が増えてから通知を送るまで待つ時間。この間に来た分は 1 件にまとまる。 */
 export const DEBOUNCE_MS = 2000;
@@ -57,7 +64,8 @@ export const SERVER_INSTRUCTIONS_2026 =
   "「画面送信」(kind / device_id で絞れる)。通知は件数と種類だけのまとめで、本文は入らない。" +
   "中身が要るときだけ `read_events` で取り、外の人が書いた本文は `read_event_body` で読む。" +
   "購読が切れたら (Remote Control 中は最長 30 分) 同じ name と arguments で購読し直す。" +
-  "保存済みの cursor から再開され、切れていた間の分が 1 件にまとまって届く。";
+  "保存済みの cursor から再開され、切れていた間の分が 1 件にまとまって届く。" +
+  `詳しい使い方は skill \`${USAGE_SKILL_URI}\` にある。`;
 
 /** 2026-07-28 で出す tools。旧プロトコル側でも read 系 2 つは同じ定義を使う。 */
 export const READ_TOOLS = [
@@ -439,7 +447,8 @@ export async function dispatch2026(
         supportedVersions: [EVENTS_PROTOCOL_VERSION],
         capabilities: {
           tools: {},
-          extensions: { [EVENTS_EXTENSION_ID]: {} },
+          resources: {},
+          extensions: { [EVENTS_EXTENSION_ID]: {}, [SKILLS_EXTENSION_ID]: {} },
         },
         instructions: SERVER_INSTRUCTIONS_2026,
         ttlMs: 0,
@@ -456,6 +465,19 @@ export async function dispatch2026(
       if (name === "read_events") return toolResult(id, await callReadEvents(storage, args));
       if (name === "read_event_body") return toolResult(id, await callReadEventBody(storage, args));
       return fail(id, INVALID_PARAMS, `Unknown tool: ${name}`);
+    }
+    case "skills/list":
+      return ok(id, { skills: [await usageSkillEntry()], ttlMs: 0, cacheScope: "public" });
+    case "skills/get": {
+      if (params.uri !== USAGE_SKILL_URI) return fail(id, INVALID_PARAMS, "Unknown skill");
+      return ok(id, { skill: await usageSkillEntry(), ttlMs: 0, cacheScope: "public" });
+    }
+    case "resources/list":
+      return ok(id, { resources: [USAGE_SKILL_RESOURCE], ttlMs: 0, cacheScope: "public" });
+    case "resources/read": {
+      const contents = readSkillResource(params.uri);
+      if (!contents) return fail(id, INVALID_PARAMS, "Resource not found");
+      return ok(id, { contents, ttlMs: 0, cacheScope: "public" });
     }
     case "events/list":
       return ok(id, { events: EVENT_TYPES });
