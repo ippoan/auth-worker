@@ -783,16 +783,31 @@ describe("McpSession.fetch — /__bridge (Phase 7 frame mapping)", () => {
     expect(body.result.prompts).toEqual([]);
   });
 
-  it("inline stub: resources/list returns empty array", async () => {
+  it("inline stub: resources/list / resources/read で使い方の skill (SKILL.md) を読める", async () => {
     const { state } = createMockState();
     const do_ = new McpSession(state, {});
-    const req = new Request("https://do.invalid/__bridge", {
-      method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "resources/list" }),
-    });
-    const res = await do_.fetch(req);
-    const body = (await res.json()) as { result: { resources: unknown[] } };
-    expect(body.result.resources).toEqual([]);
+    const call = async (method: string, params?: unknown) =>
+      (await (
+        await do_.fetch(
+          new Request("https://do.invalid/__bridge", {
+            method: "POST",
+            body: JSON.stringify({ jsonrpc: "2.0", id: 8, method, params }),
+          }),
+        )
+      ).json()) as { result?: Record<string, unknown>; error?: { code: number } };
+    const list = await call("resources/list");
+    expect((list.result!.resources as { uri: string }[]).map((r) => r.uri)).toEqual([
+      "skill://ippoan-events/SKILL.md",
+    ]);
+    const read = await call("resources/read", { uri: "skill://ippoan-events/SKILL.md" });
+    const contents = read.result!.contents as { mimeType: string; text: string }[];
+    expect(contents[0]!.mimeType).toBe("text/markdown");
+    expect(contents[0]!.text).toMatch(/^---\nname: ippoan-events\n/);
+    expect((await call("resources/read", { uri: "skill://other/SKILL.md" })).error!.code).toBe(-32602);
+    expect((await call("resources/read")).error!.code).toBe(-32602);
+    const init = await call("initialize", { protocolVersion: "2025-06-18" });
+    expect(init.result!.capabilities).toEqual({ tools: { listChanged: true }, resources: {} });
+    expect(init.result!.instructions).toContain("skill://ippoan-events/SKILL.md");
   });
 
   it("inline stub: notification (no id) returns 202 with no body", async () => {

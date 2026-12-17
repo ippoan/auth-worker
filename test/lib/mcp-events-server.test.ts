@@ -112,7 +112,12 @@ describe("dispatch2026", () => {
     const d = (await call(hub, st, "server/discover")).result as Record<string, unknown>;
     expect(d.resultType).toBe("complete");
     expect(d.supportedVersions).toEqual(["2026-07-28"]);
-    expect((d.capabilities as { extensions: object }).extensions).toEqual({ "io.modelcontextprotocol/events": {} });
+    expect(d.capabilities).toEqual({
+      tools: {},
+      resources: {},
+      extensions: { "io.modelcontextprotocol/events": {}, "io.modelcontextprotocol/skills": {} },
+    });
+    expect(d.instructions).toContain("skill://ippoan-events/SKILL.md");
     // params / _meta 無しでも動く
     const noParams = (await (await dispatch2026({ jsonrpc: "2.0", id: 1, method: "tools/list" }, hub, st)).json()) as {
       result: { tools: { name: string }[] };
@@ -121,6 +126,40 @@ describe("dispatch2026", () => {
     const ev = (await call(hub, st, "events/list")).result as { events: { name: string; delivery: string[] }[] };
     expect(ev.events[0]).toMatchObject({ name: "github.issue_activity", delivery: ["push", "poll"] });
     expect(((await call(hub, st, "nope")).error as { code: number }).code).toBe(-32601);
+  });
+
+  it("serves the usage skill (skills/list, skills/get, resources/list, resources/read)", async () => {
+    const st = memStorage();
+    const hub = new EventsHub(st);
+    const URI = "skill://ippoan-events/SKILL.md";
+    const list = (await call(hub, st, "skills/list")).result as { skills: Array<Record<string, unknown>> };
+    expect(list.skills).toHaveLength(1);
+    const entry = list.skills[0]!;
+    expect(entry.uri).toBe(URI);
+    expect(entry.frontmatter).toMatchObject({ name: "ippoan-events" });
+    const res = (entry.resources as { uri: string; digest: string; size: number }[])[0]!;
+    expect(res.uri).toBe(URI);
+    expect(res.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+    const got = (await call(hub, st, "skills/get", { uri: URI })).result as { skill: unknown };
+    expect(got.skill).toEqual(entry);
+    expect(((await call(hub, st, "skills/get", { uri: "skill://x/SKILL.md" })).error as { code: number }).code).toBe(-32602);
+
+    const rl = (await call(hub, st, "resources/list")).result as { resources: { uri: string; mimeType: string }[] };
+    expect(rl.resources).toEqual([expect.objectContaining({ uri: URI, mimeType: "text/markdown" })]);
+    const rr = (await call(hub, st, "resources/read", { uri: URI })).result as { contents: { text: string }[] };
+    const text = rr.contents[0]!.text;
+    // digest / size は返す本文そのものと一致する (host が検証する)
+    const bytes = new TextEncoder().encode(text);
+    expect(res.size).toBe(bytes.length);
+    const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    expect(res.digest).toBe(`sha256:${hex}`);
+    // frontmatter は SKILL.md のものと同じ
+    expect(text).toContain(`name: ${(entry.frontmatter as { name: string }).name}`);
+    expect(text).toContain(`description: ${(entry.frontmatter as { description: string }).description}`);
+    expect(((await call(hub, st, "resources/read", { uri: "x" })).error as { code: number }).code).toBe(-32602);
   });
 
   it("calls tools", async () => {
