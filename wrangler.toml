@@ -404,15 +404,18 @@ binding = "ALC_API_PROXY_SA_KEY"
 store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
 secret_name = "ALC_API_PROXY_SA_KEY"
 
+# 本番は本番用の GitHub OAuth App (callback https://auth.ippoan.org/mcp/)。staging と同じ
+# entry を見ていた間は、App の callback が staging 向けのため本番の MCP ログインが GitHub で
+# 「redirect_uri is not associated」になっていた。binding 名はそのまま、entry だけ分ける。
 [[secrets_store_secrets]]
 binding = "GITHUB_MCP_CLIENT_ID"
 store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
-secret_name = "GITHUB_MCP_CLIENT_ID"
+secret_name = "GITHUB_MCP_CLIENT_ID_PROD"
 
 [[secrets_store_secrets]]
 binding = "GITHUB_MCP_CLIENT_SECRET"
 store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
-secret_name = "GITHUB_MCP_CLIENT_SECRET"
+secret_name = "GITHUB_MCP_CLIENT_SECRET_PROD"
 
 [[secrets_store_secrets]]
 binding = "GITHUB_MCP_USER_ALLOWLIST"
@@ -561,8 +564,9 @@ custom_domain = true
 #                       apps partitions tenants per redirect-origin within the same org;
 #                       opt-in: origins not in apps pass; fail-open on parse error)
 # GITHUB_MCP_CLIENT_ID       (MCP OAuth Provider 用 GitHub OAuth App の Client ID; staging/prod 別 App.
-#                             staging = "ippoan MCP (staging)" / prod = "ippoan MCP (production)" 想定。
-#                             どちらも ippoan org 所有 OAuth App, scope は read:user + repo)
+#                             Secrets Store の entry は prod = GITHUB_MCP_CLIENT_ID_PROD (callback
+#                             https://auth.ippoan.org/mcp/)、staging = GITHUB_MCP_CLIENT_ID (callback は
+#                             auth-staging 側)。どちらも ippoan org 所有 OAuth App, scope は read:user + repo)
 # GITHUB_MCP_CLIENT_SECRET   (同上 Secret)
 # MCP_JWT_SECRET             (HS256 secret for MCP access tokens (JWT); 既存 JWT_SECRET と別管理)
 # SESSION_COOKIE_SECRET      (issue #144: 1-click pair flow の `mcp_pair_session` cookie 署名鍵。
