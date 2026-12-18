@@ -37,7 +37,7 @@ declare namespace Cloudflare {
 		EGOV_CLIENT_ID: "K26XGOmbDusxfKsp";
 		MCP_JWT_AUDIENCE_ALLOWLIST: "github-mcp-server-rs,ref-files-mcp-server-rs";
 		MCP_HEADLESS_GRANT_ENABLED: "1";
-		MCP_RESOURCE_ORIGINS_ALLOWLIST: "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org,https://cdp-relay.ippoan.org,https://gmail-mcp.ippoan.org,https://ci-dashboard.ippoan.org,https://kyuyo-mcp.ippoan.org";
+		MCP_RESOURCE_ORIGINS_ALLOWLIST: "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org,https://cdp-relay.ippoan.org,https://ci-dashboard.ippoan.org,https://kyuyo-mcp.ippoan.org";
 		MCP_RESOURCE_GOOGLE_ORIGINS: "https://kyuyo-mcp.ippoan.org";
 		HCREADER_WORKER_ORIGIN: "https://hcreader.ippoan.org";
 		LINEWORKS_WEBHOOK_DO: DurableObjectNamespace<import("./src/index").LineworksWebhookDO>;
@@ -76,7 +76,7 @@ declare namespace Cloudflare {
 		EGOV_CLIENT_ID: "K26XGOmbDusxfKsp";
 		MCP_JWT_AUDIENCE_ALLOWLIST: "github-mcp-server-rs,ref-files-mcp-server-rs";
 		MCP_HEADLESS_GRANT_ENABLED?: "1";
-		MCP_RESOURCE_ORIGINS_ALLOWLIST: "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org,https://cdp-relay.ippoan.org,https://gmail-mcp.ippoan.org,https://ci-dashboard.ippoan.org,https://kyuyo-mcp.ippoan.org" | "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org,https://gmail-mcp.ippoan.org";
+		MCP_RESOURCE_ORIGINS_ALLOWLIST: "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org,https://cdp-relay.ippoan.org,https://ci-dashboard.ippoan.org,https://kyuyo-mcp.ippoan.org" | "https://security-inventory.ippoan.org,https://security-rotate.ippoan.org,https://ref-files.ippoan.org,https://cf-access-mcp.ippoan.org";
 		MCP_RESOURCE_GOOGLE_ORIGINS: "https://kyuyo-mcp.ippoan.org" | "";
 		HCREADER_WORKER_ORIGIN?: "https://hcreader.ippoan.org";
 		LINEWORKS_WEBHOOK_DO: DurableObjectNamespace<import("./src/index").LineworksWebhookDO>;
