@@ -1064,10 +1064,12 @@ function setupPage(issuer: string, email: string): string {
   // 出荷直後の個体や、WS が上がらず OTA が届かない個体はここから USB で焼く。
   // DEVICE_KINDS から生成するので機種を足したら自動で並ぶ
   // Vein Station / Vein Base は DEVICE_KINDS に入れない機種 (下の KEY_ONLY_REWRITES) なので、
-  // インストーラー (両方を 1 ページで焼く vein.html) のリンクだけ末尾に足す
+  // インストーラー (両方を 1 ページで焼く vein.html) のリンクだけ末尾に足す。
+  // Station C6 (指静脈なしの ESP32-C6 基板) も同じ扱い
   const installerLinksHtml = [
     ...Object.values(DEVICE_KINDS),
     { installerUrl: `${PAGES_BASE}/vein.html`, display: "Vein Station・Vein Base (指静脈)" },
+    { installerUrl: `${PAGES_BASE}/station-c6.html`, display: "Station C6 (ESP32-C6)" },
   ]
     .map(
       (k) =>

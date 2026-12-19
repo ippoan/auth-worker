@@ -251,6 +251,9 @@ describe("handleDeviceSetupPage", () => {
     expect(html).toContain(
       '<a href="https://ippoan.github.io/alc-app-s3/vein.html" target="_blank" rel="noopener">Vein Station・Vein Base (指静脈)</a>',
     );
+    expect(html).toContain(
+      '<a href="https://ippoan.github.io/alc-app-s3/station-c6.html" target="_blank" rel="noopener">Station C6 (ESP32-C6)</a>',
+    );
     const select = html.match(/<select id="kind"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? "";
     expect(select).not.toContain("vein");
   });
