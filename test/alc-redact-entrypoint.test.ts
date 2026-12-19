@@ -51,12 +51,12 @@ describe("AlcRedactEntrypoint (ippoan/rust-alc-api#680 W8c-2)", () => {
     vi.clearAllMocks();
   });
 
-  it("RPC で呼べるメソッドは redact / extract / extractEtcCard の 3 つだけ", () => {
+  it("RPC で呼べるメソッドは redact / extract / extractEtcCard / extractVehicleDocument の 4 つだけ", () => {
     const own = Object.getOwnPropertyNames(AlcRedactEntrypoint.prototype).filter(
       (n) => n !== "constructor",
     );
-    // `post` は TS の private (実行時は在る) — 公開の口として数えるのは 3 つ。
-    expect(own.sort()).toEqual(["extract", "extractEtcCard", "post", "redact"]);
+    // `post` は TS の private (実行時は在る) — 公開の口として数えるのは 4 つ。
+    expect(own.sort()).toEqual(["extract", "extractEtcCard", "extractVehicleDocument", "post", "redact"]);
   });
 
   it("redact: aud = ALC_REDACT_ORIGIN で mint し、/redact に PDF を POST、JPEG と計測のヘッダーを返す", async () => {
@@ -146,6 +146,17 @@ describe("AlcRedactEntrypoint (ippoan/rust-alc-api#680 W8c-2)", () => {
     expect(r.contentType).toBe("application/json");
     expect(text(r.body)).toBe(json);
     expect(r.headers).toEqual({ "x-redact-llm-ms": "12" });
+  });
+
+  it("extractVehicleDocument: /extract/vehicle-document に PDF を POST し、JSON をそのまま返す (ippoan/nuxt-vehicle-maintenance#16)", async () => {
+    const json = JSON.stringify({ vehicle_numbers: [] });
+    const fetchMock = mockFetch(new Response(json, { status: 200, headers: { "Content-Type": "application/json" } }));
+    const r = await rpc(env()).extractVehicleDocument(PDF);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`${ORIGIN}/extract/vehicle-document`);
+    expect(init?.body).toBe(PDF);
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer fake-oidc-token");
+    expect([r.status, text(r.body)]).toEqual([200, json]);
   });
 
   it.each([
