@@ -222,6 +222,10 @@ vi.mock("../../src/handlers/device-pair", () => ({
 vi.mock("../../src/handlers/device-claim-ticket", () => ({
   handleDeviceClaimTicket: vi.fn(() => new Response("device-claim-ticket")),
 }));
+vi.mock("../../src/handlers/desk-session", () => ({
+  handleDeskSessionToken: vi.fn(() => new Response("desk-session-token")),
+  handleDeskSessionEnd: vi.fn(() => new Response("desk-session-end")),
+}));
 vi.mock("../../src/handlers/device-alarm-token", () => ({
   handleDeviceAlarmNonce: vi.fn(() => new Response("device-alarm-nonce")),
   handleDeviceAlarmToken: vi.fn(() => new Response("device-alarm-token")),
@@ -749,6 +753,16 @@ describe("Router (index.ts)", () => {
     const req = new Request("https://auth.ippoan.org/device/alarm-nonce", { method: "GET" });
     const res = await worker.fetch(req, env);
     expect(await res.text()).toBe("device-alarm-nonce");
+  });
+  it("POST /desk-session/token → desk-session-token", async () => {
+    const req = new Request("https://auth.ippoan.org/desk-session/token", { method: "POST" });
+    const res = await worker.fetch(req, env);
+    expect(await res.text()).toBe("desk-session-token");
+  });
+  it("POST /desk-session/end → desk-session-end", async () => {
+    const req = new Request("https://auth.ippoan.org/desk-session/end", { method: "POST" });
+    const res = await worker.fetch(req, env);
+    expect(await res.text()).toBe("desk-session-end");
   });
   it("POST /device/alarm-token → device-alarm-token", async () => {
     const req = new Request("https://auth.ippoan.org/device/alarm-token", { method: "POST" });

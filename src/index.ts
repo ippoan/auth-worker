@@ -41,6 +41,7 @@ import {
   handleDeleteInvitation, handleDeleteUser, handleUserRolesList, handleUserRoleSet,
 } from "./handlers/api-users";
 import { handleLogout } from "./handlers/logout";
+import { handleDeskSessionEnd, handleDeskSessionToken } from "./handlers/desk-session";
 import { handleLogoutReturn } from "./handlers/logout-return";
 import { handleJoinPage } from "./handlers/join-page";
 import { handleJoinDone } from "./handlers/join-callback";
@@ -1099,6 +1100,11 @@ export default {
             return await handleDevicePairInternal(request, env);
           case "/device/token":
             return await handleDeviceToken(request, env);
+          // 点呼受付の「翌朝まで保つ」ログイン: JWT の取り直しと終了 (cookie 認証、lib/desk-session.ts)
+          case "/desk-session/token":
+            return await handleDeskSessionToken(request, env);
+          case "/desk-session/end":
+            return await handleDeskSessionEnd(request, env);
           // 警告デバイスの署名 → 短命の端末 JWT (Refs #551)。応答は /device/token と同じ形。
           case "/device/alarm-token":
             return await handleDeviceAlarmToken(request, env);

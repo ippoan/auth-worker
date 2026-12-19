@@ -1,5 +1,6 @@
 import type { Env } from "../index";
 import { getAllowedOrigins } from "../lib/config";
+import { DESK_SESSION_KEEP } from "../lib/desk-session";
 import { resolveSecret } from "../lib/secret";
 import { isAllowedRedirectUri, generateOAuthState } from "../lib/security";
 
@@ -25,6 +26,8 @@ export async function handleGoogleRedirect(
   // Generate HMAC-signed state with embedded redirect_uri (+ optional join_org)
   const extra: Record<string, string> = {};
   if (joinOrg) extra.join_org = joinOrg;
+  // 点呼受付の「翌朝まで保つ」ログイン (lib/desk-session.ts)。知らない値は無視する
+  if (url.searchParams.get("keep") === DESK_SESSION_KEEP) extra.keep = DESK_SESSION_KEEP;
   const state = await generateOAuthState(redirectUri, env.OAUTH_STATE_SECRET, Object.keys(extra).length > 0 ? extra : undefined);
 
   // Build Google OAuth authorization URL

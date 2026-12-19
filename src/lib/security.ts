@@ -40,6 +40,8 @@ export async function verifyOAuthState(
   provider?: string;
   external_org_id?: string;
   join_org?: string;
+  /** 点呼受付の「翌朝まで保つ」ログイン (lib/desk-session.ts) */
+  keep?: string;
   code_verifier?: string;
   idp_hint?: string;
   /** Phase 3 (MCP OAuth): /device/proceed → GitHub redirect の state に埋める device_code */
@@ -65,6 +67,7 @@ export async function verifyOAuthState(
       provider?: string;
       external_org_id?: string;
       join_org?: string;
+      keep?: string;
       code_verifier?: string;
       idp_hint?: string;
       device_code?: string;

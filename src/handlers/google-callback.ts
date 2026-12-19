@@ -12,6 +12,7 @@ import { getAllowedOrigins } from "../lib/config";
 import { resolveSecret } from "../lib/secret";
 import { verifyOAuthState, isAllowedRedirectUri } from "../lib/security";
 import { decodeJwtPayload } from "../lib/jwt";
+import { DESK_SESSION_KEEP, issueDeskSession } from "../lib/desk-session";
 import { finishLogin } from "../lib/finish-login";
 import { upsertGoogleUser, type InternalUserWithSlug } from "../lib/alc-internal";
 import { createAccessToken, ACCESS_TOKEN_EXPIRY_SECS } from "../lib/access-token";
@@ -48,7 +49,7 @@ export async function handleGoogleCallback(
     return new Response("Invalid state parameter", { status: 400 });
   }
 
-  const { redirect_uri: redirectUri, join_org: joinOrg } = stateData;
+  const { redirect_uri: redirectUri, join_org: joinOrg, keep } = stateData;
 
   // Defense in depth: re-validate redirect_uri
   if (!isAllowedRedirectUri(redirectUri, await getAllowedOrigins(env))) {
@@ -141,7 +142,7 @@ export async function handleGoogleCallback(
   );
   const expiresAt = String(Math.floor(Date.now() / 1000) + ACCESS_TOKEN_EXPIRY_SECS);
 
-  return finishLogin(request, env, {
+  const res = await finishLogin(request, env, {
     token,
     expiresAt,
     tenantId: user.tenant_id,
@@ -150,6 +151,19 @@ export async function handleGoogleCallback(
     joinOrg,
     eventPrefix: "google_login",
   });
+  // 点呼受付の「翌朝まで保つ」: ログインが通ったときだけ、取り直し用の cookie を足す
+  if (keep === DESK_SESSION_KEEP && res.status === 302) {
+    res.headers.append(
+      "Set-Cookie",
+      await issueDeskSession(env, {
+        google_sub: idClaims.sub,
+        email: idClaims.email,
+        name: idClaims.name ?? "",
+        origin: new URL(redirectUri).origin,
+      }),
+    );
+  }
+  return res;
 }
 
 function redirectToLogin(
