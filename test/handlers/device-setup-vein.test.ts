@@ -19,7 +19,7 @@ function makeEnv(): Env {
 
 async function cookie(claims: Record<string, unknown> = {}): Promise<Record<string, string>> {
   const token = await signTestJwt(
-    { tenant_id: "tenant-kitakyushu", email: "op@example.com", env: ENV, ...claims },
+    { tenant_id: "tenant-kitakyushu", email: "op@example.com", role: "admin", env: ENV, ...claims },
     SECRET,
   );
   return { Cookie: `logi_auth_token=${token}` };

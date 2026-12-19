@@ -48,7 +48,7 @@ function getReq(path: string, headers: Record<string, string> = {}): Request {
 }
 
 async function opCookie(claims: Record<string, unknown> = {}): Promise<Record<string, string>> {
-  const token = await signTestJwt({ tenant_id: "tenant-1", email: "op@example.com", env: ENV, ...claims }, SECRET);
+  const token = await signTestJwt({ tenant_id: "tenant-1", email: "op@example.com", role: "admin", env: ENV, ...claims }, SECRET);
   return { Cookie: `logi_auth_token=${token}` };
 }
 
@@ -155,7 +155,7 @@ describe("handleDevicePairApprovePage", () => {
   it("falls back to (unknown) when the session has no email", async () => {
     const env = makeEnv();
     const p = await startPairing(env, "l", NOW);
-    const token = await signTestJwt({ org: "org-9", env: ENV }, SECRET); // tenant via org, no email
+    const token = await signTestJwt({ org: "org-9", role: "admin", env: ENV }, SECRET); // tenant via org, no email
     const res = await handleDevicePairApprovePage(
       getReq(`/device/pair/approve?user_code=${p.user_code}`, { Cookie: `logi_auth_token=${token}` }),
       env,

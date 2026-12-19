@@ -9,7 +9,7 @@ const SECRET = "device-setup-rename-test-secret";
 const ENV = "staging";
 
 async function pageHtml(): Promise<string> {
-  const token = await signTestJwt({ tenant_id: "t1", email: "op@example.com", env: ENV }, SECRET);
+  const token = await signTestJwt({ tenant_id: "t1", email: "op@example.com", role: "admin", env: ENV }, SECRET);
   const res = await handleDeviceSetupPage(
     new Request("https://auth.ippoan.org/device/setup", { headers: { Cookie: `logi_auth_token=${token}` } }),
     { AUTH_CONFIG: createMockKV(), JWT_SECRET: SECRET, WORKER_ENV: ENV } as unknown as Env,

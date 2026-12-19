@@ -1,7 +1,7 @@
 /**
  * 無人デバイス (smb-watch 等) 向け device-token エンドポイント (Phase 2 / 案B)。
  *
- *   POST /device/pair    — 認証済み operator (Bearer session JWT) が device credential を発行。
+ *   POST /device/pair    — 運行管理者かシステム管理者 (Bearer session JWT) が device credential を発行。
  *                          device は operator の tenant に束縛される。`device_secret` は
  *                          応答 1 回限り (KV には hash のみ)。
  *   POST /device/token   — box が device_id + device_secret を提示 → 短命 device JWT を mint。
@@ -21,8 +21,8 @@ import {
   explicitDevDevice,
   isReadOnlyToken,
   logDevDeviceSet,
-  type OperatorSession,
 } from "./device-setup";
+import { deviceAdminDeniedJson, deviceAdminSession } from "../lib/device-admin";
 import { resolveActiveDeviceTenant } from "../lib/alc-internal";
 import {
   createDeviceCredential,
@@ -61,25 +61,6 @@ function jsonNoStore(body: unknown, status = 200): Response {
   });
 }
 
-/** Bearer session JWT を検証し operator の tenant/email/token_kind/idp を返す。不正なら null。 */
-async function operatorSession(request: Request, env: Env): Promise<OperatorSession | null> {
-  const token = extractToken(request);
-  if (!token) return null;
-  const secret = await resolveSecret(env.JWT_SECRET);
-  if (!secret) return null;
-  const payload = await verifyJwt(token, secret, env.WORKER_ENV);
-  if (!payload) return null;
-  const tenantId =
-    (payload.tenant_id as string | undefined) || (payload.org as string | undefined) || "";
-  if (!tenantId) return null;
-  return {
-    tenantId,
-    email: (payload.email as string | undefined) || "",
-    tokenKind: (payload.token_kind as string | undefined) || "",
-    idp: (payload.idp as string | undefined) || "",
-  };
-}
-
 /** request body を JSON object として読む。空 / 不正は {}。 */
 async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -92,8 +73,8 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
 
 /** POST /device/pair — operator が device credential を発行する。 */
 export async function handleDevicePair(request: Request, env: Env): Promise<Response> {
-  const session = await operatorSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(extractToken(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   // credential の新規発行 (= 登録系) なので dev/device-key token は弾く。
   if (isReadOnlyToken(session)) return jsonNoStore({ error: "dev_token_write_forbidden" }, 403);
 
@@ -251,8 +232,8 @@ export async function handleDeviceToken(request: Request, env: Env): Promise<Res
 
 /** POST /device/revoke — operator が自 tenant の device を revoke する。 */
 export async function handleDeviceRevoke(request: Request, env: Env): Promise<Response> {
-  const session = await operatorSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(extractToken(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   // 失効も書き込みなので dev/device-key token は弾く。
   if (isReadOnlyToken(session)) return jsonNoStore({ error: "dev_token_write_forbidden" }, 403);
 
