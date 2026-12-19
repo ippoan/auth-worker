@@ -380,12 +380,8 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`GET /api/cam-clips/clips/{tenant}/{camera_id}/{開始}_{終了}.mp4`) を読めるようにした。見るだけで、
  * 切り出し (`POST /api/cam-clips/clips`)・自動切り出しの実行・カメラの登録/更新・端末の候補・鍵の状態は開けない
  * (管理者だけ)。点呼の詳細の本人確認の録画 (`GET /api/cam-clips/tenko-identity?session_id=`、自己点検表 ト①。
- * Refs ippoan/alc-app#720) も同じく読み取りだけで開く。切り出しは、ingest がキーの頭が鍵のテナントのものだけ返す。
- *
- * **旧アルコール検知機のファイル (`/api/cam-clips/legacy-alc`、Refs ippoan/alc-app#1114)**: 旧検知機の PC に挿した
- * 運行管理者席の鍵がファイルを送り (POST)、別の席が直近の分を読む (GET)。cam-clips で席の鍵が書けるのは
- * この POST 1 本だけで、他はすべて読み取り。置き場所のテナントと端末は、ここで付ける `X-Tenant-ID` と
- * `X-Device-Id` (どちらも検証済み JWT) で決まり、body では選べない。
+ * Refs ippoan/alc-app#720) も同じく読み取りだけで開く。ingest 側も席の鍵にはこの GET 4 本だけを許し、切り出しは
+ * キーの頭が鍵のテナントのものだけ返す。
  *
  * 指静脈の照合データの読み取り 2 本 (`GET /api/vein/module-templates`・`GET /api/vein/templates`) は、
  * 運行管理者の入口の指静脈ログインが、席の機体 (Vein Base) のモジュールと手元の写しを揃えるのに使う。
@@ -528,9 +524,6 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
     method: "GET",
     pattern: new RegExp(`^/api/cam-clips/clips/${UUID_SEGMENT}/${UUID_SEGMENT}/[0-9]{8}T[0-9]{6}_[0-9]{8}T[0-9]{6}\\.mp4$`),
   },
-  // 旧アルコール検知機のファイル (席の PC が送り、別の席が読む。cam-clips で書けるのはこの POST だけ。上の doc)
-  { method: "GET", pattern: /^\/api\/cam-clips\/legacy-alc$/ },
-  { method: "POST", pattern: /^\/api\/cam-clips\/legacy-alc$/ },
   { method: "GET", pattern: /^\/api\/vein\/module-templates$/ },
   { method: "GET", pattern: /^\/api\/vein\/templates$/ },
   // 席の画面の「未承認の指静脈」(運行管理者が席の機体で指を置いて承認する。下の doc)
