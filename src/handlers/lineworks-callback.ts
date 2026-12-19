@@ -11,6 +11,7 @@ import { getAllowedOrigins } from "../lib/config";
 import { checkOrgAccess, checkAppTenant } from "../lib/acl";
 import { verifyOAuthState, isAllowedRedirectUri } from "../lib/security";
 import { setAuthCookie } from "../lib/cookies";
+import { DESK_SESSION_KEEP, issueDeskSession } from "../lib/desk-session";
 import { resolveSecret } from "../lib/secret";
 import { decryptBotSecret } from "../lib/lineworks-crypto";
 import { resolveSsoConfig, upsertLineworksUser, saveRefreshToken } from "../lib/alc-internal";
@@ -41,7 +42,7 @@ export async function handleLineworksCallback(request: Request, env: Env): Promi
   if (!stateData) {
     return new Response("Invalid state parameter", { status: 400 });
   }
-  const { redirect_uri: redirectUri, external_org_id: externalOrgId } = stateData;
+  const { redirect_uri: redirectUri, external_org_id: externalOrgId, keep } = stateData;
 
   if (!redirectUri || !isAllowedRedirectUri(redirectUri, await getAllowedOrigins(env))) {
     return new Response("Invalid redirect_uri in state", { status: 400 });
@@ -130,11 +131,20 @@ export async function handleLineworksCallback(request: Request, env: Env): Promi
     lw_callback: "1",
   });
   console.log(JSON.stringify({ event: "lw_login_success", externalOrgId, redirectUri }));
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: `${redirectUri}#${fragment.toString()}`,
-      "Set-Cookie": setAuthCookie(token, url.hostname),
-    },
-  });
+  const headers = new Headers({ Location: `${redirectUri}#${fragment.toString()}` });
+  headers.append("Set-Cookie", setAuthCookie(token, url.hostname));
+  // 点呼受付の「翌朝まで保つ」: 取り直し用の cookie を足す
+  if (keep === DESK_SESSION_KEEP) {
+    headers.append(
+      "Set-Cookie",
+      await issueDeskSession(env, {
+        lineworks_id: profile.userId,
+        tenant_id: config.tenant_id,
+        email: emailOrId(profile),
+        name: displayName(profile),
+        origin: redirectOrigin,
+      }),
+    );
+  }
+  return new Response(null, { status: 302, headers });
 }

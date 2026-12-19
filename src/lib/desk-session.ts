@@ -1,8 +1,8 @@
 /**
- * 点呼受付 (alc-app の `?role=tenko_desk`) の「翌朝まで保つ」Google ログインの置き場。
+ * 点呼受付 (alc-app の `?role=tenko_desk`) の「翌朝まで保つ」ログイン (Google / LINE WORKS) の置き場。
  *
  * alc-app は無操作 5 分で共有 cookie ごとログアウトし、access JWT の寿命も 1 時間なので、
- * 点呼受付を開いたままの PC では都度 Google ログインが要る。点呼受付から「保つ」を選んで
+ * 点呼受付を開いたままの PC では都度ログインが要る。点呼受付から「保つ」を選んで
  * ログインした PC にだけ、JWT を取り直すための別の cookie を配る。
  *
  * - cookie は opaque な乱数で **HttpOnly・host-only・Path=/desk-session**。画面の JS からは読めず、
@@ -13,7 +13,7 @@
 import type { Env } from "../index";
 import { sha256Hex } from "./device";
 
-/** ログインの入口 (`/oauth/google/redirect?keep=…`) で受ける値 */
+/** ログインの入口 (`/oauth/google/redirect?keep=…`、`/oauth/lineworks/redirect?keep=…`) で受ける値 */
 export const DESK_SESSION_KEEP = "tenko_desk";
 export const DESK_SESSION_COOKIE = "logi_desk_session";
 export const DESK_SESSION_PATH = "/desk-session";
@@ -24,15 +24,19 @@ const MIN_REMAINING_SEC = 3600;
 const DAY_SEC = 86400;
 const JST_OFFSET_SEC = 9 * 3600;
 
-export interface DeskSessionRecord {
-  google_sub: string;
+/** 取り直しのたびに利用者を引き直すための、ログインの相手ごとの鍵 */
+export type DeskSessionIdentity =
+  | { google_sub: string }
+  | { lineworks_id: string; tenant_id: string };
+
+export type DeskSessionRecord = DeskSessionIdentity & {
   email: string;
   name: string;
   /** ログインの戻り先の origin。取り直しの要求の Origin と一致しなければ渡さない */
   origin: string;
   /** 失効時刻 (unix 秒) */
   expires_at: number;
-}
+};
 
 /** 次に切れる時刻 (unix 秒) */
 export function deskSessionExpiresAt(nowSec: number): number {
@@ -57,7 +61,7 @@ function readCookie(request: Request): string | null {
 /** 発行して Set-Cookie の値を返す */
 export async function issueDeskSession(
   env: Env,
-  user: Omit<DeskSessionRecord, "expires_at">,
+  user: DeskSessionIdentity & Pick<DeskSessionRecord, "email" | "name" | "origin">,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): Promise<string> {
   const raw = [...crypto.getRandomValues(new Uint8Array(32))]

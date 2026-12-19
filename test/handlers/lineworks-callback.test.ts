@@ -170,6 +170,25 @@ describe("handleLineworksCallback", () => {
     expect(decodeJwtPayload(token)!.perms).toEqual(["*"]);
   });
 
+  it("点呼受付の「保つ」ログインだけ、取り直し用の cookie を足す (戻り先の origin を記録)", async () => {
+    setupSuccess();
+    mockProfile.mockResolvedValue({ userId: "lw1" });
+    expect((await handleLineworksCallback(callbackReq(), env)).headers.getSetCookie()).toHaveLength(1);
+    mockVerify.mockResolvedValue({ ...okState, keep: "tenko_desk" });
+    const cookies = (await handleLineworksCallback(callbackReq(), env)).headers.getSetCookie();
+    expect(cookies[0]).toContain("logi_auth_token=");
+    expect(cookies[1]).toMatch(/^logi_desk_session=[0-9a-f]{64}; Path=\/desk-session; .*HttpOnly/);
+    const data = (env.AUTH_CONFIG as unknown as { _data: Record<string, string> })._data;
+    const key = Object.keys(data).find((k) => k.startsWith("desk_session:"))!;
+    expect(JSON.parse(data[key]!)).toMatchObject({
+      lineworks_id: "lw1",
+      tenant_id: okUser.tenant_id,
+      email: "u1@example.com",
+      name: "User Name",
+      origin: "https://app1.test.example",
+    });
+  });
+
   it("returns 403 when org ACL denies", async () => {
     setupSuccess();
     mockOrgAccess.mockResolvedValue(false);
