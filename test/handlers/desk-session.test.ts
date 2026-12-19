@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockEnv } from "../helpers/mock-env";
 
-vi.mock("../../src/lib/alc-internal", () => ({ upsertGoogleUser: vi.fn() }));
+vi.mock("../../src/lib/alc-internal", () => ({ upsertGoogleUser: vi.fn(), upsertLineworksUser: vi.fn() }));
 vi.mock("../../src/lib/acl", () => ({ checkOrgAccess: vi.fn(), checkAppTenant: vi.fn() }));
 
 import { handleDeskSessionEnd, handleDeskSessionToken } from "../../src/handlers/desk-session";
 import { checkAppTenant, checkOrgAccess } from "../../src/lib/acl";
-import { upsertGoogleUser } from "../../src/lib/alc-internal";
+import { upsertGoogleUser, upsertLineworksUser } from "../../src/lib/alc-internal";
 import { issueDeskSession } from "../../src/lib/desk-session";
 import { decodeJwtPayload } from "../../src/lib/jwt";
 import type { Env } from "../../src/index";
@@ -51,6 +51,19 @@ describe("desk-session", () => {
     expect(body.expires_in).toBe(3600);
     expect(body.session_expires_at).toBeGreaterThan(Date.now() / 1000);
     expect(upsert).toHaveBeenCalledWith(env, { google_sub: "g1", email: "u@example.com", name: "U" });
+  });
+
+  it("LINE WORKS で入ったログインは LINE WORKS の口で引き直す。idp は載せない", async () => {
+    const id = { lineworks_id: "lw1", tenant_id: "t1", email: "u@example.com", name: "U" };
+    const lw = (await issueDeskSession(env, { ...id, origin: ORIGIN })).split(";")[0]!;
+    vi.mocked(upsertLineworksUser).mockResolvedValueOnce(USER);
+    const res = await handleDeskSessionToken(post("token", lw), env);
+    expect(res.status).toBe(200);
+    expect(upsertLineworksUser).toHaveBeenCalledWith(env, id);
+    expect(upsert).not.toHaveBeenCalled();
+    const body = (await res.json()) as { access_token: string };
+    expect(decodeJwtPayload(body.access_token)).toMatchObject({ sub: "u1" });
+    expect(decodeJwtPayload(body.access_token)).not.toHaveProperty("idp");
   });
 
   it("許可していない origin・Origin 無しは 403 で、CORS ヘッダも付けない", async () => {

@@ -3,7 +3,7 @@
  *
  * - `POST /desk-session/token` — cookie から access JWT を取り直す。`{access_token, expires_in, session_expires_at}`。
  *   **共有 cookie (`logi_auth_token`) は書かない** — 使えるのは受け取った画面の中だけで、ほかのアプリの
- *   ログインは延びない。取り直すたびに Google ログインと同じ口で利用者を引き直し、ACL も見る
+ *   ログインは延びない。取り直すたびにログインと同じ口で利用者を引き直し、ACL も見る
  * - `POST /desk-session/end` — 記録と cookie を消す
  *
  * 別 origin の画面から cookie 付きで叩くので、CORS は要求の Origin を名指しで返す (許可リストに在るものだけ)。
@@ -12,7 +12,7 @@
 import type { Env } from "../index";
 import { ACCESS_TOKEN_EXPIRY_SECS, createAccessToken } from "../lib/access-token";
 import { checkAppTenant, checkOrgAccess } from "../lib/acl";
-import { upsertGoogleUser } from "../lib/alc-internal";
+import { upsertGoogleUser, upsertLineworksUser } from "../lib/alc-internal";
 import { getAllowedOrigins } from "../lib/config";
 import { clearDeskSessionCookie, deleteDeskSession, readDeskSession } from "../lib/desk-session";
 import { resolveSecret } from "../lib/secret";
@@ -55,11 +55,16 @@ export async function handleDeskSessionToken(request: Request, env: Env): Promis
 
   let user: Awaited<ReturnType<typeof upsertGoogleUser>>;
   try {
-    user = await upsertGoogleUser(env, {
-      google_sub: session.google_sub,
-      email: session.email,
-      name: session.name,
-    });
+    const { email, name } = session;
+    user =
+      "google_sub" in session
+        ? await upsertGoogleUser(env, { google_sub: session.google_sub, email, name })
+        : await upsertLineworksUser(env, {
+            tenant_id: session.tenant_id,
+            lineworks_id: session.lineworks_id,
+            email,
+            name,
+          });
   } catch (e) {
     // 一時的な失敗ではログインを捨てない (画面が後でやり直す)
     console.log(JSON.stringify({ event: "desk_session_failure", error: String(e) }));
@@ -87,7 +92,8 @@ export async function handleDeskSessionToken(request: Request, env: Env): Promis
     secret,
     user.slug,
     undefined,
-    "google",
+    // `idp` はログインのときと同じく Google だけに載せる (lib/access-token.ts)
+    "google_sub" in session ? "google" : undefined,
   );
   console.log(JSON.stringify({ event: "desk_session_token", tenantId: user.tenant_id }));
   return reply(origin, 200, {

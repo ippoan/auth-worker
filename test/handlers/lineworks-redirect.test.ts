@@ -12,7 +12,7 @@ vi.mock("../../src/lib/alc-internal", () => ({
 }));
 
 import { handleLineworksRedirect } from "../../src/handlers/lineworks-redirect";
-import { isAllowedRedirectUri } from "../../src/lib/security";
+import { generateOAuthState, isAllowedRedirectUri } from "../../src/lib/security";
 import { resolveSsoConfig } from "../../src/lib/alc-internal";
 
 const mockIsAllowed = vi.mocked(isAllowedRedirectUri);
@@ -85,6 +85,20 @@ describe("handleLineworksRedirect", () => {
     // callback は auth-worker 自身 (encode 済みで含まれる)
     expect(decodeURIComponent(loc)).toContain("https://auth.test.example/oauth/lineworks/callback");
     expect(mockResolveSso).toHaveBeenCalledWith(env, "lineworks", "ohishi");
+  });
+
+  it("keep=tenko_desk だけを state に載せる (知らない値は無視)", async () => {
+    mockIsAllowed.mockReturnValue(true);
+    mockResolveSso.mockResolvedValue(ssoConfig);
+    const extraOf = async (keep: string) => {
+      await handleLineworksRedirect(
+        new Request(`https://auth.test.example/oauth/lineworks/redirect?redirect_uri=https://app1.test.example/callback&address=ohishi&keep=${keep}`),
+        env,
+      );
+      return vi.mocked(generateOAuthState).mock.lastCall![2];
+    };
+    expect(await extraOf("tenko_desk")).toEqual({ provider: "lineworks", external_org_id: "ohishi", keep: "tenko_desk" });
+    expect(await extraOf("other")).toEqual({ provider: "lineworks", external_org_id: "ohishi" });
   });
 
   it("accepts explicit domain param without @", async () => {

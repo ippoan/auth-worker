@@ -11,6 +11,7 @@ import { isAllowedRedirectUri, generateOAuthState } from "../lib/security";
 import { resolveSsoConfig } from "../lib/alc-internal";
 import { authorizeUrl } from "../lib/lineworks-oauth";
 import { LW_DOMAIN_RE, setLwLastDomainCookie } from "../lib/cookies";
+import { DESK_SESSION_KEEP } from "../lib/desk-session";
 
 export async function handleLineworksRedirect(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -41,6 +42,8 @@ export async function handleLineworksRedirect(request: Request, env: Env): Promi
   const signedState = await generateOAuthState(redirectUri, env.OAUTH_STATE_SECRET, {
     provider: "lineworks",
     external_org_id: config.external_org_id,
+    // 点呼受付の「翌朝まで保つ」ログイン (lib/desk-session.ts)。知らない値は無視する
+    ...(url.searchParams.get("keep") === DESK_SESSION_KEEP ? { keep: DESK_SESSION_KEEP } : {}),
   });
 
   // callback は auth-worker 自身 (旧: rust)。LINE WORKS console の redirect_uri 登録もこれに合わせる。
