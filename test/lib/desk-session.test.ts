@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMockEnv } from "../helpers/mock-env";
-import { deleteDeskSession, deskSessionExpiresAt, issueDeskSession, readDeskSession } from "../../src/lib/desk-session";
+import { deleteDeskSession, deskSessionExpiresAt, issueDeskSession, listDeskSeats, readDeskSession, touchDeskSeat } from "../../src/lib/desk-session";
 
 const sec = (iso: string) => Date.parse(iso) / 1000;
 const ORIGIN = "https://app1.test.example";
@@ -49,6 +49,29 @@ describe("置き場", () => {
     // 消したら読めない
     await deleteDeskSession(env, request(cookie));
     expect(await readDeskSession(env, request(cookie), now)).toBeNull();
+  });
+
+  it("開いた PC を会社ごとに一覧へ載せる。70 分 (ログインの残りがそれより短ければそこまで) で消える", async () => {
+    const env = createMockEnv({ WORKER_ENV: "" });
+    const kv = env.AUTH_CONFIG as unknown as { _data: Record<string, string>; _ttls: Record<string, number> };
+    const cookie = (await issueDeskSession(env, USER, now)).split(";")[0]!;
+    const record = { ...USER, expires_at: now + 72000 };
+    const seatId = await touchDeskSeat(env, request(cookie), "t1", record, now);
+    expect(seatId).toMatch(/^desk-[0-9a-f]{16}$/);
+    expect(cookie).not.toContain(seatId.slice(5));
+    const key = `desk_seat:prod:t1:${seatId}`;
+    expect(kv._ttls[key]).toBe(4200);
+    // 同じ PC は同じ席のまま書き直す
+    expect(await touchDeskSeat(env, request(cookie), "t1", record, now + 70000)).toBe(seatId);
+    expect(kv._ttls[key]).toBe(2000);
+    await touchDeskSeat(env, request(cookie), "t1", record, now + 71990);
+    expect(kv._ttls[key]).toBe(60);
+
+    expect(await listDeskSeats(env, "t1")).toEqual([{ seat_id: seatId, email: "u@example.com", provider: "google" }]);
+    expect(await listDeskSeats(env, "t2")).toEqual([]);
+    // 一覧を引いてから読むまでに切れた
+    env.AUTH_CONFIG.get = (async () => null) as never;
+    expect(await listDeskSeats(env, "t1")).toEqual([]);
   });
 
   it("cookie が無い・形が違うときは null (消すほうは何もしない)", async () => {

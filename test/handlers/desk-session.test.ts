@@ -7,7 +7,7 @@ vi.mock("../../src/lib/acl", () => ({ checkOrgAccess: vi.fn(), checkAppTenant: v
 import { handleDeskSessionEnd, handleDeskSessionToken } from "../../src/handlers/desk-session";
 import { checkAppTenant, checkOrgAccess } from "../../src/lib/acl";
 import { upsertGoogleUser, upsertLineworksUser } from "../../src/lib/alc-internal";
-import { issueDeskSession } from "../../src/lib/desk-session";
+import { issueDeskSession, listDeskSeats } from "../../src/lib/desk-session";
 import { decodeJwtPayload } from "../../src/lib/jwt";
 import type { Env } from "../../src/index";
 
@@ -44,7 +44,8 @@ describe("desk-session", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
     expect(res.headers.get("Access-Control-Allow-Credentials")).toBe("true");
     expect(res.headers.getSetCookie()).toEqual([]);
-    const body = (await res.json()) as { access_token: string; expires_in: number; session_expires_at: number };
+    const body = (await res.json()) as { access_token: string; expires_in: number; session_expires_at: number; seat_id: string };
+    expect(await listDeskSeats(env, "t1")).toEqual([{ seat_id: body.seat_id, email: "u@example.com", provider: "google" }]);
     expect(decodeJwtPayload(body.access_token)).toMatchObject({
       sub: "u1", tenant_id: "t1", role: "admin", idp: "google", org_slug: "s1", perms: ["leave.use"],
     });
@@ -61,6 +62,7 @@ describe("desk-session", () => {
     expect(res.status).toBe(200);
     expect(upsertLineworksUser).toHaveBeenCalledWith(env, id);
     expect(upsert).not.toHaveBeenCalled();
+    expect(await listDeskSeats(env, "t1")).toMatchObject([{ email: "u@example.com", provider: "lineworks" }]);
     const body = (await res.json()) as { access_token: string };
     expect(decodeJwtPayload(body.access_token)).toMatchObject({ sub: "u1" });
     expect(decodeJwtPayload(body.access_token)).not.toHaveProperty("idp");

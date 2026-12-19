@@ -1,7 +1,7 @@
 /**
  * 点呼受付の「翌朝まで保つ」ログインの口 (置き場と期限は `lib/desk-session.ts`)。
  *
- * - `POST /desk-session/token` — cookie から access JWT を取り直す。`{access_token, expires_in, session_expires_at}`。
+ * - `POST /desk-session/token` — cookie から access JWT を取り直す。`{access_token, expires_in, session_expires_at, seat_id}`。
  *   **共有 cookie (`logi_auth_token`) は書かない** — 使えるのは受け取った画面の中だけで、ほかのアプリの
  *   ログインは延びない。取り直すたびにログインと同じ口で利用者を引き直し、ACL も見る
  * - `POST /desk-session/end` — 記録と cookie を消す
@@ -14,7 +14,7 @@ import { ACCESS_TOKEN_EXPIRY_SECS, createAccessToken } from "../lib/access-token
 import { checkAppTenant, checkOrgAccess } from "../lib/acl";
 import { upsertGoogleUser, upsertLineworksUser } from "../lib/alc-internal";
 import { getAllowedOrigins } from "../lib/config";
-import { clearDeskSessionCookie, deleteDeskSession, readDeskSession } from "../lib/desk-session";
+import { clearDeskSessionCookie, deleteDeskSession, readDeskSession, touchDeskSeat } from "../lib/desk-session";
 import { resolveSecret } from "../lib/secret";
 import { isAllowedRedirectUri } from "../lib/security";
 
@@ -100,6 +100,7 @@ export async function handleDeskSessionToken(request: Request, env: Env): Promis
     access_token: token,
     expires_in: ACCESS_TOKEN_EXPIRY_SECS,
     session_expires_at: session.expires_at,
+    seat_id: await touchDeskSeat(env, request, user.tenant_id, session),
   });
 }
 
