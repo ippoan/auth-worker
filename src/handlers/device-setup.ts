@@ -28,9 +28,15 @@
 
 import type { Env } from "../index";
 import { resolveSecret } from "../lib/secret";
-import { verifyJwt } from "../lib/jwt";
 import { clearAuthCookieVariants, getAuthCookie } from "../lib/cookies";
 import { escapeHtml } from "../lib/html";
+import {
+  deviceAdminDeniedJson,
+  deviceAdminDeniedPage,
+  deviceAdminSession,
+  operatorSessionFromToken,
+  type OperatorSession,
+} from "../lib/device-admin";
 import {
   createDeviceCredential,
   createDeviceCredentialReplacingLabel,
@@ -191,34 +197,15 @@ function kindNameForRole(role: string | undefined): string | null {
   return null;
 }
 
-export interface OperatorSession {
-  tenantId: string;
-  email: string;
-  /** JWT の `token_kind` claim (issue #433 と同じ claim)。通常の Google ログインは
-   *  付けないため `""`。dev-login (`"dev"`) / device-key (`"device-key"`) はここに入る。 */
-  tokenKind: string;
-  /** JWT の `idp` claim。Google の callback が発行した token だけ `"google"`、ほかは `""`。
-   *  読むのは `lib/developer.ts::isDeveloperGoogleSession` だけ (Refs ippoan/alc-app#387)。 */
-  idp: string;
-}
+export type { OperatorSession };
 
-/** cookie (logi_auth_token) の session JWT から operator の tenant/email/token_kind を返す。不正なら null。 */
+/**
+ * cookie (logi_auth_token) の session JWT から operator を返す。不正なら null。**役割は見ない** —
+ * 端末の管理の口は `deviceAdminSession` を通すこと。直接呼んでよいのは、別の判定 (開発者) を
+ * 自分で重ねる maker-certification.ts だけ。
+ */
 export async function cookieSession(request: Request, env: Env): Promise<OperatorSession | null> {
-  const token = getAuthCookie(request);
-  if (!token) return null;
-  const secret = await resolveSecret(env.JWT_SECRET);
-  if (!secret) return null;
-  const payload = await verifyJwt(token, secret, env.WORKER_ENV);
-  if (!payload) return null;
-  const tenantId =
-    (payload.tenant_id as string | undefined) || (payload.org as string | undefined) || "";
-  if (!tenantId) return null;
-  return {
-    tenantId,
-    email: (payload.email as string | undefined) || "",
-    tokenKind: (payload.token_kind as string | undefined) || "",
-    idp: (payload.idp as string | undefined) || "",
-  };
+  return operatorSessionFromToken(getAuthCookie(request), env);
 }
 
 /**
@@ -284,7 +271,8 @@ export async function handleDeviceSetupPage(request: Request, env: Env): Promise
 
 /**
  * ログインが要るページ (/device/setup・/device/setup/vein) の session。使えなければ返す応答:
- * cookie 無し → /login へ 302 (戻り先は backPath)、cookie 有りで検証に落ちる → 理由のページ (403)。
+ * cookie 無し → /login へ 302 (戻り先は backPath)、cookie 有りで検証に落ちる → 理由のページ (403)、
+ * 運行管理者でもシステム管理者でもない → 403 のページ、それを確かめられない → 503 のページ。
  */
 export async function pageSession(
   request: Request,
@@ -292,8 +280,8 @@ export async function pageSession(
   backPath: string,
 ): Promise<OperatorSession | Response> {
   const issuer = issuerOf(env);
-  const session = await cookieSession(request, env);
-  if (!session) {
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (session === "unauthorized") {
     // cookie が「有るのに検証に落ちる」場合 (期限切れ・env 不一致・組織未選択で
     // tenant_id 無し) に /login へ 302 すると、ログイン済みブラウザでは
     // login → (自動) callback → 本ページ → login … の無限リダイレクトになる。
@@ -314,6 +302,7 @@ export async function pageSession(
     const back = `${issuer}${backPath}`;
     return Response.redirect(`${issuer}/login?redirect_uri=${encodeURIComponent(back)}`, 302);
   }
+  if (typeof session === "string") return deviceAdminDeniedPage(issuer, session);
   return session;
 }
 
@@ -339,8 +328,8 @@ h1{font-size:1.3rem}.muted{color:#666;font-size:.9rem}a{color:#1a56db}</style></
  * role は body.kind → DEVICE_KINDS で決める (本ページで管理する機種以外は mint しない)。
  */
 export async function handleDeviceSetupPair(request: Request, env: Env): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   if (request.headers.get("Origin") !== issuerOf(env)) {
     return jsonNoStore({ error: "bad_origin" }, 403);
   }
@@ -400,8 +389,8 @@ export async function handleDeviceSetupPair(request: Request, env: Env): Promise
  * secret は KV に hash しか無いため応答に含まれない (含められない)。
  */
 export async function handleDeviceSetupList(request: Request, env: Env): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   const devices = (await listDeviceRecordsByTenant(env, session.tenantId))
     .filter((r) => kindNameForRole(r.role) !== null)
     .map((r) => ({
@@ -533,7 +522,8 @@ interface AdminRequest {
 /**
  * この worker 配下の management endpoint (device/setup 系に限らず、今後
  * cookie session + Origin 検査を要る handler 全般) が共通して踏む前処理の
- * **2 段目まで**: cookie session (無ければ 401) → GET 以外は Origin が
+ * **2 段目まで**: cookie session (無ければ 401) と役割 (`deviceAdminSession`。運行管理者でも
+ * システム管理者でもなければ 403、確かめられなければ 503) → GET 以外は Origin が
  * 自分の issuer でなければ 403 (bad origin、browser CSRF 対策)。GET は
  * 状態を変えないため Origin 検査を課さない (同一オリジンの GET には
  * ブラウザが Origin ヘッダを付けないため、課すと一覧取得が常に弾かれる)。
@@ -544,8 +534,8 @@ interface AdminRequest {
  * 検証を通れば `{session}`、弾いたときはそのまま返す `Response`。
  */
 export async function adminRequest(request: Request, env: Env): Promise<AdminRequest | Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   if (request.method !== "GET" && request.headers.get("Origin") !== issuerOf(env)) {
     return jsonNoStore({ error: "bad_origin" }, 403);
   }
@@ -822,8 +812,8 @@ export async function handleDeviceSetupOtaStatus(
   env: Env,
   commandId: string,
 ): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
 
   const result = await getCommandResult(env, session.tenantId, commandId);
   if (result.kind === "error") {
@@ -844,8 +834,8 @@ export async function handleDeviceSetupOtaStatus(
  * ボタンの活性判定に使う)。
  */
 export async function handleDeviceSetupConnected(request: Request, env: Env): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   const res = await recorderFetch(
     env,
     `/tenants/${encodeURIComponent(session.tenantId)}/devices`,
@@ -864,8 +854,8 @@ export async function handleDeviceSetupConnected(request: Request, env: Env): Pr
  * recorder 側のストリームをそのまま browser へ中継する (buffering しない)。
  */
 export async function handleDeviceSetupEvents(request: Request, env: Env): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   const res = await recorderFetch(
     env,
     `/tenants/${encodeURIComponent(session.tenantId)}/events`,
@@ -1026,8 +1016,8 @@ export async function handleDeviceSetupBpUnbond(request: Request, env: Env): Pro
  * version:null、未知 kind は 400。
  */
 export async function handleDeviceSetupLatest(request: Request, env: Env): Promise<Response> {
-  const session = await cookieSession(request, env);
-  if (!session) return jsonNoStore({ error: "unauthorized" }, 401);
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (typeof session === "string") return deviceAdminDeniedJson(session);
   const kindName = new URL(request.url).searchParams.get("kind") || "cores3";
   const kind = DEVICE_KINDS[kindName];
   if (!kind) return jsonNoStore({ error: "unknown kind" }, 400);

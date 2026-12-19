@@ -6,6 +6,7 @@
  *   GET  /device/pair/approve  — operator がスマホ等のブラウザで開く承認ページ。
  *                                logi_auth_token cookie の session で tenant を確定し、
  *                                未ログインなら /login に飛ばす。?user_code= を pre-fill。
+ *                                GET / POST とも運行管理者かシステム管理者だけ (lib/device-admin.ts)。
  *   POST /device/pair/approve  — 承認フォーム送信。session の tenant で approvePairing。
  *   POST /device/pair/token    — box が device_code で poll。approved なら credential を
  *                                1 回だけ返す (Google 不要・無人)。
@@ -15,9 +16,8 @@
  */
 
 import type { Env } from "../index";
-import { resolveSecret } from "../lib/secret";
-import { verifyJwt } from "../lib/jwt";
 import { getAuthCookie } from "../lib/cookies";
+import { deviceAdminDeniedPage, deviceAdminSession } from "../lib/device-admin";
 import { escapeHtml } from "../lib/html";
 import {
   startPairing,
@@ -44,32 +44,6 @@ function htmlNoStore(html: string, status = 200): Response {
 
 function issuerOf(env: Env): string {
   return env.AUTH_WORKER_ORIGIN || "https://auth.ippoan.org";
-}
-
-interface OperatorSession {
-  tenantId: string;
-  email: string;
-  /** JWT の `token_kind` claim (issue #433 と同じ claim)。通常の Google ログインは
-   *  付けないため `""`。dev-login (`"dev"`) / device-key (`"device-key"`) はここに入る。 */
-  tokenKind: string;
-}
-
-/** cookie (logi_auth_token) の session JWT から operator の tenant/email/token_kind を返す。不正なら null。 */
-async function cookieSession(request: Request, env: Env): Promise<OperatorSession | null> {
-  const token = getAuthCookie(request);
-  if (!token) return null;
-  const secret = await resolveSecret(env.JWT_SECRET);
-  if (!secret) return null;
-  const payload = await verifyJwt(token, secret, env.WORKER_ENV);
-  if (!payload) return null;
-  const tenantId =
-    (payload.tenant_id as string | undefined) || (payload.org as string | undefined) || "";
-  if (!tenantId) return null;
-  return {
-    tenantId,
-    email: (payload.email as string | undefined) || "",
-    tokenKind: (payload.token_kind as string | undefined) || "",
-  };
 }
 
 async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
@@ -162,11 +136,12 @@ export async function handleDevicePairApprovePage(request: Request, env: Env): P
   const url = new URL(request.url);
   const rawCode = url.searchParams.get("user_code") ?? "";
 
-  const session = await cookieSession(request, env);
-  if (!session) {
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (session === "unauthorized") {
     const back = `${issuer}/device/pair/approve${url.search}`;
     return Response.redirect(`${issuer}/login?redirect_uri=${encodeURIComponent(back)}`, 302);
   }
+  if (typeof session === "string") return deviceAdminDeniedPage(issuer, session);
 
   const userCode = normalizeUserCode(rawCode);
   if (!USER_CODE_RE.test(userCode)) {
@@ -200,10 +175,11 @@ export async function handleDevicePairApprovePage(request: Request, env: Env): P
 export async function handleDevicePairApprove(request: Request, env: Env): Promise<Response> {
   const issuer = issuerOf(env);
 
-  const session = await cookieSession(request, env);
-  if (!session) {
+  const session = await deviceAdminSession(getAuthCookie(request), env);
+  if (session === "unauthorized") {
     return htmlNoStore(resultPage(issuer, "未ログイン", "セッションが切れています。最初からやり直してください。"), 401);
   }
+  if (typeof session === "string") return deviceAdminDeniedPage(issuer, session);
   if (!checkOrigin(request, issuer)) {
     return htmlNoStore(resultPage(issuer, "リクエスト拒否", "Origin が一致しません。"), 403);
   }

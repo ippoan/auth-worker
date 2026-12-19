@@ -9,6 +9,7 @@ import {
   handleDeviceToken,
   handleDeviceRevoke,
   handleDeviceHubToken,
+  handleDeviceCamRelayToken,
   handleDeviceIntrospect,
   handleDeviceSiteBackfill,
 } from "../../src/handlers/device";
@@ -55,7 +56,7 @@ function bearer(token: string): Record<string, string> {
 
 /** operator session JWT (tenant_id claim, env match). */
 async function opToken(claims: Record<string, unknown> = {}): Promise<string> {
-  return signTestJwt({ tenant_id: "tenant-1", email: "op@example.com", env: ENV, ...claims }, SECRET);
+  return signTestJwt({ tenant_id: "tenant-1", email: "op@example.com", role: "admin", env: ENV, ...claims }, SECRET);
 }
 
 describe("handleDevicePair", () => {
@@ -106,7 +107,7 @@ describe("handleDevicePair", () => {
 
   it("defaults the label and accepts the org claim as tenant", async () => {
     const env = makeEnv();
-    const t = await signTestJwt({ org: "org-9", env: ENV }, SECRET); // org fallback, no label
+    const t = await signTestJwt({ org: "org-9", role: "admin", env: ENV }, SECRET); // org fallback, no label
     const res = await handleDevicePair(post("/device/pair", {}, bearer(t)), env);
     const body = (await res.json()) as Record<string, string>;
     expect(body.tenant_id).toBe("org-9");
@@ -833,5 +834,61 @@ describe("POST /device/pair の dev_device (Refs ippoan/alc-app#387)", () => {
   it("dev_device が boolean でなければ 400", async () => {
     const { res } = await pair({ dev_device: "true" }, await devSession());
     expect(res.status).toBe(400);
+  });
+});
+
+describe("handleDeviceCamRelayToken", () => {
+  const call = (env: Env, body: unknown) => handleDeviceCamRelayToken(post("/device/cam-relay-token", body), env);
+
+  it("400 (欄が無い) / 401 (credential が違う) / 403 (gateway でない) / 503 (鍵が未設定)", async () => {
+    const env = makeEnv();
+    expect((await call(env, { device_id: "x" })).status).toBe(400);
+    expect((await call(env, { device_id: "x", device_secret: "y" })).status).toBe(401);
+    const hub = await createDeviceCredential(env, "t", "l", 1700, DEVICE_ROLE_HUB);
+    expect((await call(env, { device_id: hub.device_id, device_secret: hub.device_secret })).status).toBe(403);
+    const gw = await createDeviceCredential(env, "t", "l", 1700, DEVICE_ROLE_GATEWAY, "site-1");
+    const noSecret = { ...env, JWT_SECRET: "" } as Env;
+    expect((await call(noSecret, { device_id: gw.device_id, device_secret: gw.device_secret })).status).toBe(503);
+  });
+
+  it("site_id のある gateway の credential なら aud=cam-relay の token を返す", async () => {
+    const env = makeEnv();
+    const gw = await createDeviceCredential(env, "t", "l", 1700, DEVICE_ROLE_GATEWAY, "site-1");
+    const res = await call(env, { device_id: gw.device_id, device_secret: gw.device_secret });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { access_token: string; site_id: string };
+    expect(body.site_id).toBe("site-1");
+    expect(await verifyJwt(body.access_token, SECRET, ENV)).toMatchObject({ aud: "cam-relay", sub: gw.device_id });
+  });
+});
+
+describe("本文の欄と鍵の有無による分岐", () => {
+  it("site_id を添えた発行は、その値を credential に持たせる (pair / pair-internal)", async () => {
+    const pair = await handleDevicePair(post("/device/pair", { site_id: "site-1" }, bearer(await opToken())), makeEnv());
+    expect(await pair.json()).toMatchObject({ site_id: "site-1" });
+
+    mockResolveTenant.mockResolvedValueOnce({ ok: true, tenantId: "tenant-1" });
+    const internal = await handleDevicePairInternal(
+      post("/device/pair-internal", { device_id: "d", site_id: "site-2" }, { "X-Internal-Shared-Secret": "shared" }),
+      makeEnv({ INTERNAL_SHARED_SECRET: "shared" }),
+    );
+    expect(await internal.json()).toMatchObject({ site_id: "site-2" });
+  });
+
+  it("device_id が無ければ 400 (hub-token / cam-relay-token / introspect)", async () => {
+    for (const handler of [handleDeviceHubToken, handleDeviceCamRelayToken, handleDeviceIntrospect]) {
+      expect((await handler(post("/device/x", {}), makeEnv())).status).toBe(400);
+    }
+  });
+
+  it("introspect: role の無い旧い record は 401、鍵が未設定なら 503", async () => {
+    const env = makeEnv();
+    const hub = await createDeviceCredential(env, "t", "l", 1700, DEVICE_ROLE_HUB, "site-1");
+    const body = { device_id: hub.device_id, device_secret: hub.device_secret, token: "x" };
+    expect((await handleDeviceIntrospect(post("/device/introspect", body), { ...env, JWT_SECRET: "" } as Env)).status).toBe(503);
+
+    const { role: _role, ...legacy } = (await getDeviceRecord(env, hub.device_id))!;
+    vi.spyOn(env.AUTH_CONFIG, "get").mockResolvedValue(JSON.stringify(legacy) as never);
+    expect((await handleDeviceIntrospect(post("/device/introspect", body), env)).status).toBe(401);
   });
 });
