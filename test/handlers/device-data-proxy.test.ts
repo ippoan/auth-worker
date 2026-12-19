@@ -2392,7 +2392,7 @@ describe("運行管理者席の鍵のカメラ一覧 GET /api/cam-clips/cameras 
     expect((init.headers as Record<string, string>)["X-Device-Dev"]).toBe("1");
   });
 
-  it("★ 席の鍵でも読み取りの 3 口 (cameras・events・clips の 1 本) 以外の cam-clips の口と、GET 以外の method は 403 (binding にも Cloud Run にも届かない)", async () => {
+  it("★ 席の鍵でも許可表に無い cam-clips の口と、読み取りの口への GET 以外の method は 403 (binding にも Cloud Run にも届かない)", async () => {
     const { clips, fetchMock, env: e } = setupClips();
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: CAMERAS },
@@ -2443,6 +2443,128 @@ describe("運行管理者席の鍵のカメラ一覧 GET /api/cam-clips/cameras 
         const token = await signTestJwt({ sub: "device-1", tenant_id: TENANT, role, ...claims }, TEST_JWT_SECRET);
         const res = await handleDeviceDataProxy(req(`/device-data-proxy${CAMERAS}`, { method: "GET", token }), e);
         expect(res.status, `${role} ${JSON.stringify(claims)}`).toBe(403);
+      }
+    }
+    expect(clips.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("運行管理者席の鍵の旧検知機のファイル GET / POST /api/cam-clips/legacy-alc → ALC_CAM_CLIPS (Refs ippoan/alc-app#1114)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const LEGACY = "/api/cam-clips/legacy-alc";
+  const SEAT = "alarm:deadbeefdeadbeef";
+  const BODY = JSON.stringify({ folder: "tdata", date: "20261219", data: "AAAA" });
+
+  function setupClips() {
+    const clips = { fetch: vi.fn(async (): Promise<Response> => new Response("from-clips")) };
+    const fetchMock = vi.fn(async (): Promise<Response> => new Response("from-cloud-run"));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return { clips, fetchMock, env: env({ ALC_CAM_CLIPS: clips as unknown as Fetcher }) };
+  }
+
+  const tokenFor = (role: string, claims: Record<string, unknown> = {}) =>
+    signTestJwt({ sub: SEAT, tenant_id: TENANT, role, ...claims }, TEST_JWT_SECRET);
+
+  // 呼び手が付けた同名のヘッダ (下流には届かない)
+  const FAKE_HEADERS = {
+    "X-Tenant-ID": "22222222-2222-2222-2222-222222222222",
+    "X-Device-Role": DEVICE_ROLE_KIOSK,
+    "X-Device-Id": "alarm:0000000000000000",
+    "X-User-Role": "admin",
+  };
+  const VERIFIED_HEADERS = {
+    "X-Tenant-ID": TENANT,
+    "X-Device-Role": DEVICE_ROLE_TENKO_MANAGER,
+    "X-Device-Id": SEAT,
+  };
+
+  it("席の鍵の GET は binding へ。ヘッダは検証済み JWT の値だけで、呼び手の同名のヘッダは捨てる", async () => {
+    const { clips, fetchMock, env: e } = setupClips();
+    const res = await handleDeviceDataProxy(
+      req(`/device-data-proxy${LEGACY}`, {
+        method: "GET",
+        token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER),
+        headers: FAKE_HEADERS,
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("from-clips");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(clips.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = clips.fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://alc-cam-sd-ingest${LEGACY}`);
+    expect(init.method).toBe("GET");
+    expect(init.headers).toEqual(VERIFIED_HEADERS);
+  });
+
+  it("席の鍵の POST は body ごと binding へ。ヘッダは検証済み JWT の値だけで、呼び手の同名のヘッダは捨てる", async () => {
+    const { clips, fetchMock, env: e } = setupClips();
+    const res = await handleDeviceDataProxy(
+      req(`/device-data-proxy${LEGACY}`, {
+        method: "POST",
+        token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER),
+        headers: { "content-type": "application/json", ...FAKE_HEADERS },
+        body: BODY,
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("from-clips");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(clips.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = clips.fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://alc-cam-sd-ingest${LEGACY}`);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "Content-Type": "application/json", ...VERIFIED_HEADERS });
+    expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe(BODY);
+  });
+
+  it("★ 席の鍵でも GET / POST 以外の method と似た path は 403 (binding にも Cloud Run にも届かない)", async () => {
+    const { clips, fetchMock, env: e } = setupClips();
+    const cases: ReadonlyArray<{ method: string; path: string }> = [
+      { method: "PUT", path: LEGACY },
+      { method: "PATCH", path: LEGACY },
+      { method: "DELETE", path: LEGACY },
+      ...[`${LEGACY}/`, `${LEGACY}x`, `${LEGACY}/tdata/20261219`, `/x${LEGACY}`, "/api/cam-clips/legacy"].flatMap(
+        (path) => [
+          { method: "GET", path },
+          { method: "POST", path },
+        ],
+      ),
+    ];
+    for (const { method, path } of cases) {
+      const res = await handleDeviceDataProxy(
+        req(`/device-data-proxy${path}`, { method, token: await tokenFor(DEVICE_ROLE_TENKO_MANAGER) }),
+        e,
+      );
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(clips.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ 席の鍵以外の device 鍵 (kiosk / 測定台 / 拠点 PC の拡張 ほか) は GET も POST も 403", async () => {
+    const { clips, fetchMock, env: e } = setupClips();
+    for (const role of [
+      DEVICE_ROLE,
+      DEVICE_ROLE_KIOSK,
+      DEVICE_ROLE_BP_STATION,
+      DEVICE_ROLE_CAM_HOST,
+      DEVICE_ROLE_DTAKO_INGEST,
+      DEVICE_ROLE_DTAKO_RELAY,
+      DEVICE_ROLE_CARINS_READER,
+    ]) {
+      for (const claims of [{}, { dev_device: true }]) {
+        for (const method of ["GET", "POST"]) {
+          const res = await handleDeviceDataProxy(
+            req(`/device-data-proxy${LEGACY}`, { method, token: await tokenFor(role, claims) }),
+            e,
+          );
+          expect(res.status, `${method} ${role} ${JSON.stringify(claims)}`).toBe(403);
+        }
       }
     }
     expect(clips.fetch).not.toHaveBeenCalled();
