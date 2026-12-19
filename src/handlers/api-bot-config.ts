@@ -93,6 +93,8 @@ export async function handleBotConfigUpsert(
     name: string;
     clientId: string;
     clientSecret?: string;
+    /** webhook (トークルームへの招待など) の署名の検証の鍵。空なら変えない */
+    botSecret?: string;
     serviceAccount: string;
     botId: string;
     enabled: boolean;
@@ -132,6 +134,7 @@ export async function handleBotConfigUpsert(
       name: body.name,
       client_id: body.clientId,
       client_secret: body.clientSecret || null,
+      bot_secret: body.botSecret || null,
       service_account: body.serviceAccount,
       bot_id: body.botId,
       enabled: body.enabled ?? true,
