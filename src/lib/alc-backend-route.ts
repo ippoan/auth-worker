@@ -473,6 +473,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser"],
   },
   { match: "prefix", path: "/api/nfc-tags/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },
+  // 車両の書類の取り込みだけ rpc に POST で開ける (VehicleDocumentEntrypoint)。画面用は下の prefix 行と同じ
+  { match: "exact", path: "/api/maintenance/new-vehicle-documents", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser", "rpc"], methods: { rpc: ["POST"] } },
   { match: "prefix", path: "/api/maintenance/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },
   { match: "prefix", path: "/api/timecard/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
   { match: "prefix", path: "/api/employees/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },

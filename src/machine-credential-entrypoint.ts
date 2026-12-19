@@ -62,16 +62,19 @@ export class MachineCredentialEntrypoint extends WorkerEntrypoint<Env> {
   > {
     if (typeof ticket !== "string" || typeof purpose !== "string") return null;
     try {
-      const verified = await verifyTicket(this.env, ticket, purpose);
-      if (verified && "tenantId" in verified && !appAllows(this.env, purpose, verified.tenantId)) {
-        return null;
-      }
-      return verified;
+      return await verifyAppTicket(this.env, ticket, purpose);
     } catch (err) {
       logFailure("machine_ticket_verify_failed", err);
       return { error: "unavailable" };
     }
   }
+}
+
+/** チケットを検証し、用途の照合先の app に許されていない tenant なら null (`VehicleDocumentEntrypoint` も使う)。 */
+export async function verifyAppTicket(env: Env, ticket: string, purpose: string): ReturnType<typeof verifyTicket> {
+  const verified = await verifyTicket(env, ticket, purpose);
+  if (verified && "tenantId" in verified && !appAllows(env, purpose, verified.tenantId)) return null;
+  return verified;
 }
 
 /** 用途に照合先の app origin があれば、tenant がその app に許されているか (無ければ true)。 */

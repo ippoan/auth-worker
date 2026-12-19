@@ -486,3 +486,8 @@ branches = true
 [[files]]
 path = "src/lib/lineworks-hook-id.ts"
 branches = true
+
+# 複合機の宛先に届いた車両の書類の取り込み。tenant をチケットだけから決める (呼び手に選ばせない) 判定。
+[[files]]
+path = "src/vehicle-document-entrypoint.ts"
+branches = true

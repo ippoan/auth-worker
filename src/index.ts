@@ -194,6 +194,9 @@ export { DeviceLabelsEntrypoint } from "./device-labels-entrypoint";
 // alc-carins-worker も車両の書類の登録番号の読み取り (`extractVehicleDocument`) で呼ぶ (ippoan/nuxt-vehicle-maintenance#16)。
 // ID token を作る SA の鍵を notify-worker に配らないため。body が ArrayBuffer なので既存の class と分ける。
 export { AlcRedactEntrypoint } from "./alc-redact-entrypoint";
+// ippoan/nuxt-vehicle-maintenance#16: 複合機の etc-scan の宛先に届いた、ETC の明細書でない PDF を車両の書類として取り込む口
+// (`importVehicleDocument`)。nuxt-dtako-admin の `/dav/**` の binding だけが呼ぶので別 class。tenant はチケットから決める。
+export { VehicleDocumentEntrypoint } from "./vehicle-document-entrypoint";
 
 import type { SecretBinding } from "./lib/secret";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
