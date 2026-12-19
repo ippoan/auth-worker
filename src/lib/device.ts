@@ -311,8 +311,9 @@ function randomToken(bytes: number): string {
 }
 
 /** sha-256 を hex 文字列で返す。 */
-export async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(input));
+export async function sha256Hex(input: string | ArrayBuffer): Promise<string> {
+  const bytes = typeof input === "string" ? TEXT_ENCODER.encode(input) : input;
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
