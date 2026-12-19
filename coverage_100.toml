@@ -491,3 +491,12 @@ branches = true
 [[files]]
 path = "src/vehicle-document-entrypoint.ts"
 branches = true
+
+# 点呼受付の「翌朝まで保つ」ログイン。cookie から access JWT を出す口なので、origin・期限・利用者の引き直しの検査を 100% で守る。
+[[files]]
+path = "src/lib/desk-session.ts"
+branches = true
+
+[[files]]
+path = "src/handlers/desk-session.ts"
+branches = true

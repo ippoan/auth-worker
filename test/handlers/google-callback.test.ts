@@ -311,6 +311,36 @@ describe("handleGoogleCallback", () => {
     expect(location).not.toContain("lw_callback");
   });
 
+  it("点呼受付の「保つ」ログインだけ、取り直し用の cookie を足す (戻り先の origin を記録)", async () => {
+    mockVerify.mockResolvedValue({ redirect_uri: "https://app1.test.example/page", keep: "tenko_desk" });
+    mockIsAllowed.mockReturnValue(true);
+    stubLoginFetches(userResponse());
+    const e = loginEnv();
+    const req = new Request("https://auth.test.example/oauth/google/callback?code=abc&state=valid");
+    const cookies = (await handleGoogleCallback(req, e)).headers.getSetCookie();
+    expect(cookies).toHaveLength(2);
+    expect(cookies[1]).toMatch(/^logi_desk_session=[0-9a-f]{64}; Path=\/desk-session; .*HttpOnly/);
+    const data = (e.AUTH_CONFIG as unknown as { _data: Record<string, string> })._data;
+    const key = Object.keys(data).find((k) => k.startsWith("desk_session:"))!;
+    expect(JSON.parse(data[key]!)).toMatchObject({
+      google_sub: "google-sub-1",
+      email: "user@example.com",
+      name: "Test User",
+      origin: "https://app1.test.example",
+    });
+  });
+
+  it("名前の無い Google アカウントでも「保つ」ログインができる", async () => {
+    mockVerify.mockResolvedValue({ redirect_uri: "https://app1.test.example/page", keep: "tenko_desk" });
+    mockIsAllowed.mockReturnValue(true);
+    stubLoginFetches(
+      userResponse(),
+      makeIdToken({ sub: "google-sub-1", email: "user@example.com", email_verified: true }),
+    );
+    const req = new Request("https://auth.test.example/oauth/google/callback?code=abc&state=valid");
+    expect((await handleGoogleCallback(req, loginEnv())).headers.getSetCookie()).toHaveLength(2);
+  });
+
   it("sets logi_auth_token cookie on success (normal flow)", async () => {
     mockVerify.mockResolvedValue({ redirect_uri: "https://app1.test.example/page" });
     mockIsAllowed.mockReturnValue(true);

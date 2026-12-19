@@ -50,6 +50,19 @@ describe("handleGoogleRedirect", () => {
     expect(location).toContain("state=");
   });
 
+  it("keep=tenko_desk だけを state に載せる (知らない値は無視)", async () => {
+    const stateOf = async (keep: string) => {
+      const res = await handleGoogleRedirect(
+        new Request(`https://auth.test.example/oauth/google/redirect?redirect_uri=https://app1.test.example/callback&keep=${keep}`),
+        createMockEnv(),
+      );
+      const state = new URL(res.headers.get("Location")!).searchParams.get("state")!;
+      return JSON.parse(atob(state.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))) as { keep?: string };
+    };
+    expect((await stateOf("tenko_desk")).keep).toBe("tenko_desk");
+    expect((await stateOf("other")).keep).toBeUndefined();
+  });
+
   it("includes join_org in state when provided", async () => {
     const env = createMockEnv();
     const req = new Request(
