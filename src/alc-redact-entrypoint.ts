@@ -6,11 +6,13 @@
  *   - `extract(pdf, selfCompany)` → alc-redact の `POST /extract` (配車の 14 項目の JSON)
  *   - `extractEtcCard(pdf)` → alc-redact の `POST /extract/etc-card` (ETC コーポレートカード発行明細書の JSON。
  *     呼び手 = nuxt-dtako-admin、ohishi-exp/nuxt-dtako-admin#1287)
+ *   - `extractVehicleDocument(pdf)` → alc-redact の `POST /extract/vehicle-document` (車両の手続きの書類の登録番号の JSON。
+ *     呼び手 = alc-carins-worker、ippoan/nuxt-vehicle-maintenance#16)
  *
  * ★ **ID token を作る SA の鍵は auth-worker の 1 か所のまま** (notify-worker に配らない)。
  *   既存の `ALC_API_PROXY_SA_KEY` で aud = `ALC_REDACT_ORIGIN` の ID token を mint して呼ぶ。
  * ★ **他の entrypoint と別 class** — 呼べるメソッドが binding ごとに閉じる (blast radius)。
- *   呼び手 = notify-worker と nuxt-dtako-admin。path と method は固定で、呼び手に選ばせない。
+ *   呼び手 = notify-worker・nuxt-dtako-admin・alc-carins-worker。path と method は固定で、呼び手に選ばせない。
  * ★ **`AlcRpcResult` は使わない** — body が string だと JPEG を運べない。戻り値の body は
  *   `ArrayBuffer`、headers は alc-redact の計測のヘッダー (`X-Redactions-Applied`・`X-Redact-*-Ms`) だけ。
  *   RPC の上限 (32 MiB) は、上り (PDF は呼び手が 25 MiB で切る) と下り (JPEG) のどちらも収まる。
@@ -80,8 +82,13 @@ export class AlcRedactEntrypoint extends WorkerEntrypoint<Env> {
     return this.post("/extract/etc-card", pdf, {});
   }
 
+  /** `POST /extract/vehicle-document` — 200 は `{"vehicle_numbers": [...]}` (ippoan/nuxt-vehicle-maintenance#16)。 */
+  async extractVehicleDocument(pdf: ArrayBuffer): Promise<AlcRedactResult> {
+    return this.post("/extract/vehicle-document", pdf, {});
+  }
+
   private async post(
-    path: "/redact" | "/extract" | "/extract/etc-card",
+    path: "/redact" | "/extract" | "/extract/etc-card" | "/extract/vehicle-document",
     pdf: unknown,
     extra: Record<string, string>,
   ): Promise<AlcRedactResult> {

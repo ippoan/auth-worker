@@ -191,6 +191,7 @@ export { DevicePairEntrypoint } from "./device-pair-entrypoint";
 export { DeviceLabelsEntrypoint } from "./device-labels-entrypoint";
 // ippoan/rust-alc-api#680 (W8c-2): alc-notify-worker が alc-redact (Cloud Run) の黒塗りと抽出を呼ぶ口 (`redact` / `extract`)。
 // nuxt-dtako-admin も ETC カード発行明細書の OCR (`extractEtcCard`) で呼ぶ (ohishi-exp/nuxt-dtako-admin#1287)。
+// alc-carins-worker も車両の書類の登録番号の読み取り (`extractVehicleDocument`) で呼ぶ (ippoan/nuxt-vehicle-maintenance#16)。
 // ID token を作る SA の鍵を notify-worker に配らないため。body が ArrayBuffer なので既存の class と分ける。
 export { AlcRedactEntrypoint } from "./alc-redact-entrypoint";
 
