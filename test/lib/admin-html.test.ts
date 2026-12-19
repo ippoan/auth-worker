@@ -32,4 +32,11 @@ describe("renderAdminSsoPage", () => {
     const result = renderAdminSsoPage([], "https://app1.example.com");
     expect(result).toContain('href="https://app1.example.com" class="back-link"');
   });
+
+  it("has separate fields for the Client Secret and the Bot Secret, and sends both", () => {
+    const result = renderAdminSsoPage();
+    expect(result).toContain('<label for="bot-clientSecret">Client Secret</label>');
+    expect(result).toContain('<label for="bot-botSecret">Bot Secret</label>');
+    expect(result).toContain("botSecret: document.getElementById('bot-botSecret').value");
+  });
 });
