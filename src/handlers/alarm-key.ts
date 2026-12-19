@@ -36,6 +36,7 @@
  * helper が無いため、ここでは handler 内に明示する)。
  */
 
+import { listDeskSeats } from "../lib/desk-session";
 import type { Env } from "../index";
 import { adminRequest, explicitDevDevice, isReadOnlyToken, logDevDeviceSet } from "./device-setup";
 
@@ -279,7 +280,8 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
     ...(record.revoked_at !== undefined ? { revoked_at: record.revoked_at } : {}),
     dev_device: record.dev_device === true,
   }));
-  return jsonNoStore({ keys });
+  // desk_seats = ログインを保っている PC (鍵ではない。alc-app の「テスト着信」の宛先)
+  return jsonNoStore({ keys, desk_seats: await listDeskSeats(env, pre.session.tenantId) });
 }
 
 /**

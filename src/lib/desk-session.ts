@@ -98,3 +98,52 @@ export async function deleteDeskSession(env: Env, request: Request): Promise<voi
 export function clearDeskSessionCookie(): string {
   return `${DESK_SESSION_COOKIE}=; Path=${DESK_SESSION_PATH}; Max-Age=0; Secure; HttpOnly; SameSite=Lax`;
 }
+
+/**
+ * 保つログインをしている PC の一覧 (alc-app のシステム管理者の「テスト着信」の宛先)。
+ *
+ * JWT を取り直すたび (点呼受付を開いたときと約 50 分ごと) に {@link touchDeskSeat} が書き直し、
+ * {@link SEAT_TTL_SEC} で消える = 最近開いていた PC だけが並ぶ。
+ * 席の ID は cookie の乱数の sha256 の頭なので、ID から cookie は作れない
+ */
+const SEAT_TTL_SEC = 70 * 60;
+/** KV の expirationTtl の下限 */
+const KV_MIN_TTL_SEC = 60;
+
+export interface DeskSeat {
+  seat_id: string;
+  email: string;
+  provider: "google" | "lineworks";
+}
+
+function seatPrefix(env: Env, tenantId: string): string {
+  return `desk_seat:${env.WORKER_ENV || "prod"}:${tenantId}:`;
+}
+
+/** この PC を一覧に載せて席の ID を返す。{@link readDeskSession} を通った要求にだけ使う */
+export async function touchDeskSeat(
+  env: Env,
+  request: Request,
+  tenantId: string,
+  record: DeskSessionRecord,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const seatId = `desk-${(await sha256Hex(readCookie(request)!)).slice(0, 16)}`;
+  const seat: DeskSeat = {
+    seat_id: seatId,
+    email: record.email,
+    provider: "google_sub" in record ? "google" : "lineworks",
+  };
+  await env.AUTH_CONFIG.put(`${seatPrefix(env, tenantId)}${seatId}`, JSON.stringify(seat), {
+    expirationTtl: Math.max(KV_MIN_TTL_SEC, Math.min(SEAT_TTL_SEC, record.expires_at - nowSec)),
+  });
+  return seatId;
+}
+
+/** テナントの、最近開いていた PC の一覧 */
+export async function listDeskSeats(env: Env, tenantId: string): Promise<DeskSeat[]> {
+  const { keys } = await env.AUTH_CONFIG.list({ prefix: seatPrefix(env, tenantId) });
+  const values = await Promise.all(keys.map(({ name }) => env.AUTH_CONFIG.get(name)));
+  // 一覧を引いてから読むまでに切れたものは null
+  return values.filter((v) => v !== null).map((v) => JSON.parse(v) as DeskSeat);
+}
