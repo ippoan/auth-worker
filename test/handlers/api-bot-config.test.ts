@@ -335,6 +335,7 @@ describe.skipIf(isLive)("handleBotConfigUpsert", () => {
       expect(sentBody.id).toBeNull();
       expect(sentBody.provider).toBe("lineworks");
       expect(sentBody.client_secret).toBeNull();
+      expect(sentBody.bot_secret).toBeNull();
       expect(sentBody).not.toHaveProperty("private_key");
       expect(sentBody.enabled).toBe(true);
     }
@@ -370,6 +371,7 @@ describe.skipIf(isLive)("handleBotConfigUpsert", () => {
         name: "StaleClientBot",
         clientId: "stale-cid",
         clientSecret: "stale-secret",
+        botSecret: "hook-secret",
         serviceAccount: "stale-sa",
         privateKey: "stale-pk",
         botId: "stale-bid",
@@ -387,6 +389,7 @@ describe.skipIf(isLive)("handleBotConfigUpsert", () => {
       );
       expect(sentBody).not.toHaveProperty("private_key");
       expect(sentBody.client_secret).toBe("stale-secret");
+      expect(sentBody.bot_secret).toBe("hook-secret");
       expect(sentBody.service_account).toBe("stale-sa");
     }
 

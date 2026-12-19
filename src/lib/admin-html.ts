@@ -259,8 +259,14 @@ export function renderAdminSsoPage(
       <input type="text" id="bot-clientId" placeholder="Developer Console \u306e Client ID">
 
       <label for="bot-clientSecret">Client Secret</label>
+      <div class="field-desc">Developer Console \u306e\u30a2\u30d7\u30ea (API 2.0) \u306e\u753b\u9762\u306e\u5024\u3002\u4e0b\u306e Bot Secret \u3068\u306f\u5225\u306e\u3082\u306e</div>
       <input type="password" id="bot-clientSecret" placeholder="Client Secret">
       <div id="bot-secret-hint" class="hint hidden">\u8a2d\u5b9a\u6e08\u307f \u2014 \u7a7a\u6b04\u306e\u307e\u307e\u306a\u3089\u5909\u66f4\u3057\u307e\u305b\u3093</div>
+
+      <label for="bot-botSecret">Bot Secret</label>
+      <div class="field-desc">Developer Console \u306e Bot \u306e\u753b\u9762\u306e\u5024\u3002Bot \u3092\u30c8\u30fc\u30af\u30eb\u30fc\u30e0\u306b\u62db\u5f85\u3057\u305f\u3053\u3068\u3092\u53d7\u3051\u53d6\u308b\u306e\u306b\u4f7f\u3046</div>
+      <input type="password" id="bot-botSecret" autocomplete="off" placeholder="Bot Secret">
+      <div id="bot-botSecret-hint" class="hint hidden">\u7a7a\u6b04\u306e\u307e\u307e\u306a\u3089\u5909\u66f4\u3057\u307e\u305b\u3093</div>
 
       <label for="bot-serviceAccount">Service Account</label>
       <div class="field-desc">Developer Console \u3067\u767a\u884c\u3055\u308c\u305f Service Account ID</div>
@@ -691,6 +697,8 @@ ${renderAdminAuthScript()}
       document.getElementById('bot-clientSecret').placeholder =
         config.hasClientSecret ? '\u8a2d\u5b9a\u6e08\u307f\uff08\u5909\u66f4\u3059\u308b\u5834\u5408\u306e\u307f\u5165\u529b\uff09' : 'Client Secret';
       document.getElementById('bot-secret-hint').classList.toggle('hidden', !config.hasClientSecret);
+      document.getElementById('bot-botSecret').value = '';
+      document.getElementById('bot-botSecret-hint').classList.remove('hidden');
       document.getElementById('bot-serviceAccount').value = config.serviceAccount;
       document.getElementById('bot-botId').value = config.botId;
       botEnabled = config.enabled;
@@ -709,6 +717,8 @@ ${renderAdminAuthScript()}
       document.getElementById('bot-clientSecret').value = '';
       document.getElementById('bot-clientSecret').placeholder = 'Client Secret';
       document.getElementById('bot-secret-hint').classList.add('hidden');
+      document.getElementById('bot-botSecret').value = '';
+      document.getElementById('bot-botSecret-hint').classList.add('hidden');
       document.getElementById('bot-serviceAccount').value = '';
       document.getElementById('bot-botId').value = '';
       botEnabled = true;
@@ -766,6 +776,7 @@ ${renderAdminAuthScript()}
           name: document.getElementById('bot-name').value,
           clientId: document.getElementById('bot-clientId').value,
           clientSecret: document.getElementById('bot-clientSecret').value,
+          botSecret: document.getElementById('bot-botSecret').value,
           serviceAccount: document.getElementById('bot-serviceAccount').value,
           botId: document.getElementById('bot-botId').value,
           enabled: botEnabled,
