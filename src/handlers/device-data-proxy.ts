@@ -516,8 +516,11 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // IT点呼の受け画面が「この席の運行管理者」を登録したことを交代の記録に残す (席は X-Device-Id。読むのは admin だけ)
   { method: "POST", pattern: /^\/api\/tenko\/seat-manager-changes$/ },
   // 携帯への電話の着信履歴 (点呼受付の画面が自動で残し、人が手で足す・書き直す。携帯の名前・電話帳・電話の時の位置も)
-  { method: "GET", pattern: new RegExp(`^/api/tenko/phone-calls(/phone-book|/${UUID_SEGMENT}/positions)?$`) },
+  { method: "GET", pattern: new RegExp(`^/api/tenko/phone-calls(/phone-book|/${UUID_SEGMENT}/(positions|lineworks-owner))?$`) },
   { method: "POST", pattern: /^\/api\/tenko\/phone-calls(\/history|\/phone-book)?$/ },
+  // 着信の番号の持ち主 (LINE WORKS の人) と社員を結び付ける。だれを結び付けてよいかは alc-tenko が決める
+  // (血圧の通知の設定 /api/bp-notify は席の鍵に開けない。結び付けは device-admin の権限の判定に使うため)
+  { method: "POST", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}/link$`) },
   { method: "PUT", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
   { method: "PATCH", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/phone-calls/(phone-book/)?${UUID_SEGMENT}$`) },

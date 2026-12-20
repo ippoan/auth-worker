@@ -622,6 +622,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: "/api/tenko/sessions/s-1/resume" },
       { method: "POST", path: "/api/tenko/sessions/s-1/close-interrupted" },
+      // 着信の番号の持ち主を引く・社員と結び付けるのは運行管理者席の鍵だけ
+      { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/lineworks-owner" },
+      { method: "POST", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/link" },
       // 検知器の測定の印・車両は運行管理者席の鍵だけ
       { method: "PUT", path: "/api/tenko/measurement-marks" },
       { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
@@ -1224,6 +1227,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PATCH", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
     { method: "DELETE", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
     { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/positions" },
+    { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/lineworks-owner" },
+    { method: "POST", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/link" },
     { method: "GET", path: "/api/tenko/phone-calls/phone-book" },
     { method: "POST", path: "/api/tenko/phone-calls/phone-book" },
     { method: "DELETE", path: "/api/tenko/phone-calls/phone-book/11111111-2222-3333-4444-555555555555" },
