@@ -197,7 +197,7 @@ async function openLineworksTab(
       rows = parseRows(html);
     },
   });
-  const server = { groups: GROUPS };
+  const server = { groups: GROUPS, groupsStatus: 200, memberRequests: [] as string[] };
   const document = {
     getElementById: byId,
     querySelectorAll: (selector: string) => {
@@ -213,9 +213,12 @@ async function openLineworksTab(
       return Response.json({ created: 0, updated: 1, skipped: [] });
     }
     const groupId = path.match(/\/notify\/groups\/([^/]+)\/members$/)?.[1];
-    if (groupId) return members(groupId);
+    if (groupId) {
+      server.memberRequests.push(groupId);
+      return members(groupId);
+    }
     if (path.endsWith("/notify/groups")) {
-      return Response.json(server.groups);
+      return Response.json(server.groups, { status: server.groupsStatus });
     }
     return Response.json(LW_USERS);
   };
@@ -254,17 +257,21 @@ async function openLineworksTab(
   };
 }
 
-const PLAIN = [
+/** 登録済みの人が グループ 1 に入っているときの状態の列 (グループを選んでいない / グループ 1 / グループ 2)。 */
+const NONE_SELECTED = [
   ["gray", "未登録"],
   ["green", "登録済"],
+  ["gray", "グループ 1"],
 ];
-const REGISTERED_IS_MEMBER = [
-  ["gray", "未登録"],
-  ["green", "グループに登録済"],
-];
-const NOBODY_IS_MEMBER = [
+const G1_SELECTED = [
   ["gray", "未登録"],
   ["gray", "登録済"],
+  ["green", "グループ 1"],
+];
+const G2_SELECTED = [
+  ["gray", "未登録"],
+  ["gray", "登録済"],
+  ["gray", "グループ 1"],
 ];
 /** g-1 にだけ登録済みの人が入っている。 */
 const membersOfG1 = (groupId: string) =>
@@ -326,19 +333,32 @@ describe("LINE WORKS から追加: 登録済みの人をグループへ入れる
   });
 });
 
-describe("LINE WORKS から追加: 選んだグループに入っているかの表示", () => {
-  it("グループを選ぶと状態の列が変わり、「(なし)」に戻すと元の表示に戻る", async () => {
+describe("LINE WORKS から追加: 入っているグループの表示", () => {
+  it("入っているグループの名前を並べ、選んだグループの印だけを緑にして、入っている人は選べなくする", async () => {
     const tab = await openLineworksTab(membersOfG1);
-    expect(tab.chips()).toEqual(PLAIN);
+    expect(tab.chips()).toEqual(NONE_SELECTED);
+    expect(tab.registered.disabled).toBe(false);
     await tab.selectGroup("g-1");
-    expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER);
+    expect(tab.chips()).toEqual(G1_SELECTED);
     expect([tab.unregistered.disabled, tab.registered.disabled]).toEqual([false, true]);
     await tab.selectGroup("g-2");
-    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+    expect(tab.chips()).toEqual(G2_SELECTED);
     expect(tab.registered.disabled).toBe(false);
     await tab.selectGroup("");
-    expect(tab.chips()).toEqual(PLAIN);
-    expect(tab.registered.disabled).toBe(false);
+    expect(tab.chips()).toEqual(NONE_SELECTED);
+  });
+
+  it("複数のグループに入っていれば全部並べる", async () => {
+    const tab = await openLineworksTab(() => Response.json([{ lineworks_user_id: "u-reg" }]));
+    expect(tab.chips()).toEqual([...NONE_SELECTED, ["gray", "グループ 2"]]);
+  });
+
+  it("メンバーはグループごとに 1 回だけ引き、切り替えでは引かず、グループ管理の人数にも使う", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    await tab.selectGroup("g-1");
+    await tab.selectGroup("g-2");
+    expect(tab.server.memberRequests).toEqual(["g-1", "g-2"]);
+    expect([...tab.byId("group-body").innerHTML.matchAll(/<td>(\d+)<\/td>/g)].map((m) => m[1])).toEqual(["1", "0"]);
   });
 
   it("切り替えると、選んでいたチェックと「全部選ぶ」が外れる", async () => {
@@ -350,34 +370,44 @@ describe("LINE WORKS から追加: 選んだグループに入っているかの
   });
 
   it.each([
-    ["HTTP エラー", () => new Response(null, { status: 502 }), "HTTP 502"],
-    ["通信の失敗", () => Promise.reject(new Error("offline")), "offline"],
-  ])("メンバーを引けなければ今の表示のまま理由を出し、次に引ければ消す (%s)", async (_name, fail, reason) => {
-    let broken = false;
-    const tab = await openLineworksTab((id) => (broken && id === "g-1" ? fail() : membersOfG1(id)));
-    broken = true;
-    await tab.selectGroup("g-1");
-    expect(tab.chips()).toEqual(PLAIN);
+    ["HTTP エラー", () => new Response(null, { status: 502 }), "グループ 2 (HTTP 502)"],
+    ["通信の失敗", () => Promise.reject(new Error("offline")), "グループ 2 (offline)"],
+  ])("一部のグループを引けなければ、引けた分を出して理由を知らせ、次に引ければ消す (%s)", async (_name, fail, reason) => {
+    let broken = true;
+    const tab = await openLineworksTab((id) => (broken && id === "g-2" ? fail() : membersOfG1(id)));
+    expect(tab.chips()).toEqual(NONE_SELECTED);
     expect(tab.byId("lw-group-error").innerHTML).toContain(reason);
-    await tab.selectGroup("g-2");
+    expect(tab.byId("group-body").innerHTML).toContain("<td>?</td>");
+    broken = false;
+    await tab.byId("lw-reload").fire("click");
     expect(tab.byId("lw-group-error").innerHTML).toBe("");
   });
 
-  it("続けて切り替えたら、遅れて届いた前のグループの結果は出さない", async () => {
+  it("グループ一覧を引けなくても、ユーザーの表は出して理由を知らせる", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    tab.server.groupsStatus = 500;
+    await tab.byId("lw-reload").fire("click");
+    expect(tab.chips()).toEqual(NONE_SELECTED.slice(0, 2));
+    expect(tab.byId("lw-group-error").innerHTML).toContain("グループ一覧 (HTTP 500)");
+  });
+
+  it("読み直しが重なったら、後から始めた方の結果だけを出す", async () => {
     let held = false;
     let release: (res: Response) => void = () => {};
     const tab = await openLineworksTab((id) => {
       if (id !== "g-1" || !held) return membersOfG1(id);
+      held = false;
       return new Promise<Response>((resolve) => {
         release = resolve;
       });
     });
     held = true;
-    const first = tab.selectGroup("g-1");
-    await tab.selectGroup("g-2");
-    release(membersOfG1("g-1"));
+    const first = tab.byId("lw-reload").fire("click");
+    await vi.waitFor(() => expect(held).toBe(false));
+    await tab.byId("lw-reload").fire("click");
+    release(Response.json([]));
     await first;
-    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+    expect(tab.chips()).toEqual(NONE_SELECTED);
   });
 
   it("「再読み込み」の後も、選んでいるグループの表示になる", async () => {
@@ -385,33 +415,28 @@ describe("LINE WORKS から追加: 選んだグループに入っているかの
     await tab.selectGroup("g-1");
     await tab.byId("lw-reload").fire("click");
     expect(tab.byId("lw-group").value).toBe("g-1");
-    expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER);
+    expect(tab.chips()).toEqual(G1_SELECTED);
   });
 
-  it("一括登録で入れた後は、入れた人が「グループに登録済」になる", async () => {
+  it("一括登録で入れた後は、入れた人に選んだグループの緑の印が付く", async () => {
     let added = false;
     const tab = await openLineworksTab((id) => (added ? membersOfG1(id) : Response.json([])));
     await tab.selectGroup("g-1");
-    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+    expect(tab.chips()).toEqual(G1_SELECTED.slice(0, 2));
     tab.registered.checked = true;
     added = true;
     await tab.byId("lw-bulk").fire("click");
-    await vi.waitFor(() => expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER));
+    await vi.waitFor(() => expect(tab.chips()).toEqual(G1_SELECTED));
     expect(tab.posts).toHaveLength(1);
     expect(tab.byId("lw-group").value).toBe("g-1");
   });
 
-  it("グループ一覧を読み直しても選択を保ち、選んでいたグループが消えていれば「(なし)」に戻す", async () => {
+  it("選んでいたグループが消えていれば「(なし)」に戻す", async () => {
     const tab = await openLineworksTab(membersOfG1);
     await tab.selectGroup("g-1");
-    tab.byId("group-name").value = "グループ 3";
-    await tab.byId("group-create").fire("click");
-    await vi.waitFor(() => expect(tab.posts).toHaveLength(1));
-    expect(tab.byId("lw-group").value).toBe("g-1");
     tab.server.groups = GROUPS.slice(1);
-    tab.byId("group-name").value = "グループ 4";
-    await tab.byId("group-create").fire("click");
-    await vi.waitFor(() => expect(tab.byId("lw-group").value).toBe(""));
-    expect(tab.chips()).toEqual(PLAIN);
+    await tab.byId("lw-reload").fire("click");
+    expect(tab.byId("lw-group").value).toBe("");
+    expect(tab.chips()).toEqual(NONE_SELECTED.slice(0, 2));
   });
 });
