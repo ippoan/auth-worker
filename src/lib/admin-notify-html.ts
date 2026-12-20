@@ -94,6 +94,7 @@ export function renderAdminNotifyPage(): string {
         <label>グループに追加: <select id="lw-group"></select></label>
         <button id="lw-bulk" class="btn btn-primary btn-sm">選択を一括登録</button>
       </div>
+      <p class="muted" style="margin-bottom:0.5rem;">登録済みの人は、グループを選んでチェックすると、そのグループに入ります。</p>
       <table>
         <thead>
           <tr>
@@ -205,9 +206,8 @@ ${renderAdminAuthScript()}
       var badge = u.already_registered
         ? '<span class="chip chip-green">登録済</span>'
         : '<span class="chip chip-gray">未登録</span>';
-      var disabled = u.already_registered ? 'disabled' : '';
       return '<tr>' +
-        '<td><input type="checkbox" class="lw-row" data-idx="' + idx + '" ' + disabled + '></td>' +
+        '<td><input type="checkbox" class="lw-row" data-idx="' + idx + '"' + (u.already_registered ? ' data-registered="1"' : '') + '></td>' +
         '<td>' + esc(u.user_name) + '</td>' +
         '<td>' + esc(u.email) + '</td>' +
         '<td><code>' + esc(u.user_id) + '</code></td>' +
@@ -221,15 +221,19 @@ ${renderAdminAuthScript()}
   document.getElementById('lw-reload').addEventListener('click', loadLineworksUsers);
   document.getElementById('lw-select-all').addEventListener('change', function(ev){
     document.querySelectorAll('.lw-row').forEach(function(cb){
-      if (!cb.disabled) cb.checked = ev.target.checked;
+      // 登録済みの人は「全部選ぶ」では選ばない (1 人ずつ選ぶ)。外すときは全員外す。
+      if (ev.target.checked && cb.dataset.registered) return;
+      cb.checked = ev.target.checked;
     });
   });
 
   document.getElementById('lw-bulk').addEventListener('click', async function(){
     var users = window.__lwUsers || [];
     var selected = [];
+    var hasRegistered = false;
     document.querySelectorAll('.lw-row:checked').forEach(function(cb){
       var u = users[Number(cb.dataset.idx)];
+      if (u && u.already_registered) hasRegistered = true;
       if (u) selected.push({
         name: u.user_name || u.email || u.user_id,
         provider: 'lineworks',
@@ -240,6 +244,7 @@ ${renderAdminAuthScript()}
     if (selected.length === 0) { showAlert('warn', '1 件も選択されていません'); return; }
     var groupSelect = document.getElementById('lw-group');
     var group_ids = groupSelect.value ? [groupSelect.value] : [];
+    if (hasRegistered && group_ids.length === 0) { showAlert('warn', 'グループを選んでください'); return; }
     var res = await api('/notify/recipients/bulk', {
       method: 'POST',
       body: JSON.stringify({ recipients: selected, group_ids: group_ids }),

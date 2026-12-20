@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { LOGIN_SOURCE_LABELS, renderAdminNotifyPage } from "../../src/lib/admin-notify-html";
 
 describe("renderAdminNotifyPage", () => {
@@ -117,5 +117,145 @@ describe("renderAdminNotifyPage", () => {
     const html = renderAdminNotifyPage();
     expect(html).toContain("<th>名前</th><th>メール</th><th>最終活動</th><th>根拠</th><th>状態</th>");
     expect(html).toContain("getElementById('la-source').addEventListener('change', renderLoginActivity)");
+  });
+});
+
+/** 「LINE WORKS から追加」の表を動かすのに要る分だけの偽の DOM。 */
+interface FakeElement {
+  id: string;
+  value: string;
+  checked: boolean;
+  disabled: boolean;
+  innerHTML: string;
+  dataset: Record<string, string>;
+  addEventListener: (type: string, fn: (ev: { target: FakeElement }) => unknown) => void;
+  fire: (type: string) => Promise<void>;
+}
+
+function fakeElement(id = ""): FakeElement {
+  const listeners: Record<string, (ev: { target: FakeElement }) => unknown> = {};
+  const el: FakeElement = {
+    id,
+    value: "",
+    checked: false,
+    disabled: false,
+    innerHTML: "",
+    dataset: {},
+    addEventListener: (type, fn) => {
+      listeners[type] = fn;
+    },
+    fire: async (type) => {
+      await listeners[type]?.({ target: el });
+    },
+  };
+  return el;
+}
+
+const LW_USERS = [
+  { user_id: "u-new", user_name: "未登録の人", email: "new@example.com", already_registered: false },
+  { user_id: "u-reg", user_name: "登録済みの人", email: "reg@example.com", already_registered: true },
+];
+
+/** 画面の script を実行し、描かれた行 (lw-body の HTML) から checkbox を組み立てる。 */
+async function openLineworksTab() {
+  const script = [...renderAdminNotifyPage().matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((m) => m[1] ?? "")
+    .find((s) => s.includes("loadLineworksUsers"));
+  const elements = new Map<string, FakeElement>();
+  const byId = (id: string): FakeElement => {
+    const el = elements.get(id) ?? fakeElement(id);
+    elements.set(id, el);
+    return el;
+  };
+  let rows: FakeElement[] = [];
+  const document = {
+    getElementById: byId,
+    querySelectorAll: (selector: string) => {
+      if (selector === ".lw-row") return rows;
+      if (selector === ".lw-row:checked") return rows.filter((r) => r.checked);
+      return [];
+    },
+  };
+  const posts: { path: string; body: unknown }[] = [];
+  const fetchStub = async (path: string, opts: { method?: string; body?: string }) => {
+    if (opts.method === "POST") {
+      posts.push({ path, body: JSON.parse(opts.body ?? "null") as unknown });
+      return Response.json({ created: 0, updated: 1, skipped: [] });
+    }
+    return Response.json(path.endsWith("/notify/lineworks/users") ? LW_USERS : []);
+  };
+  const window = { __adminAuth: { requireToken: () => "token" } };
+  new Function("window", "document", "fetch", "setTimeout", script ?? "")(
+    window,
+    document,
+    fetchStub,
+    () => 0,
+  );
+  await vi.waitFor(() => expect(byId("lw-body").innerHTML).toContain("lw-row"));
+  rows = [...byId("lw-body").innerHTML.matchAll(/<input type="checkbox" class="lw-row"([^>]*)>/g)].map((m) => {
+    const attrs = m[1] ?? "";
+    const el = fakeElement();
+    el.disabled = /\bdisabled\b/.test(attrs);
+    for (const [, key, value] of attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)) el.dataset[key ?? ""] = value ?? "";
+    return el;
+  });
+  const [unregistered, registered] = rows;
+  if (!unregistered || !registered) throw new Error("行が 2 つ描かれていない");
+  return { byId, posts, unregistered, registered };
+}
+
+describe("LINE WORKS から追加: 登録済みの人をグループへ入れる", () => {
+  it("登録済みの人も選べて、グループを選ぶと group_ids 付きで recipients/bulk へ送る", async () => {
+    const { byId, posts, registered } = await openLineworksTab();
+    expect(registered.disabled).toBe(false);
+    registered.checked = true;
+    byId("lw-group").value = "g-1";
+    await byId("lw-bulk").fire("click");
+    expect(posts).toEqual([
+      {
+        path: "/admin/notify/api/notify/recipients/bulk",
+        body: {
+          recipients: [
+            { name: "登録済みの人", provider: "lineworks", lineworks_user_id: "u-reg", email: "reg@example.com" },
+          ],
+          group_ids: ["g-1"],
+        },
+      },
+    ]);
+  });
+
+  it("「全部選ぶ」は登録済みの人を選ばず、外すときは登録済みの人も外す", async () => {
+    const { byId, unregistered, registered } = await openLineworksTab();
+    const all = byId("lw-select-all");
+    all.checked = true;
+    await all.fire("change");
+    expect([unregistered.checked, registered.checked]).toEqual([true, false]);
+    registered.checked = true;
+    all.checked = false;
+    await all.fire("change");
+    expect([unregistered.checked, registered.checked]).toEqual([false, false]);
+  });
+
+  it("登録済みの人を含みグループが「(なし)」なら送らずに知らせる", async () => {
+    const { byId, posts, unregistered, registered } = await openLineworksTab();
+    unregistered.checked = true;
+    registered.checked = true;
+    await byId("lw-bulk").fire("click");
+    expect(posts).toEqual([]);
+    expect(byId("alert").innerHTML).toContain("グループを選んでください");
+  });
+
+  it("未登録の人だけなら、グループが「(なし)」でも今までどおり送る", async () => {
+    const { byId, posts, unregistered } = await openLineworksTab();
+    unregistered.checked = true;
+    await byId("lw-bulk").fire("click");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.body).toMatchObject({ group_ids: [] });
+  });
+
+  it("表の上に、登録済みの人の入れ方を 1 行出す", () => {
+    expect(renderAdminNotifyPage()).toContain(
+      "登録済みの人は、グループを選んでチェックすると、そのグループに入ります。",
+    );
   });
 });
