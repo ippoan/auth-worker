@@ -693,6 +693,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["PUT"], device: ["PUT"] },
   },
+  // 検知器の測定に付ける始業・中間・終業の印と、その頃の車両 (着信履歴・点呼簿に測定を行として出す)
+  { match: "exact", path: "/api/tenko/measurement-marks", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["PUT"], device: ["PUT"] } },
+  { match: "exact", path: "/api/tenko/measurement-marks/lookup", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   // 着信履歴に出す営業所の略称
   { match: "exact", path: "/api/tenko/office-short-names", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET"] } },

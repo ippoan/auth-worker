@@ -622,6 +622,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: "/api/tenko/sessions/s-1/resume" },
       { method: "POST", path: "/api/tenko/sessions/s-1/close-interrupted" },
+      // 検知器の測定の印・車両は運行管理者席の鍵だけ
+      { method: "PUT", path: "/api/tenko/measurement-marks" },
+      { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
       { method: "POST", path: "/api/tenko/sessions/22222222-2222-2222-2222-222222222222/close-interrupted" },
       { method: "PUT", path: "/api/carrying-items/c-1" },
       { method: "GET", path: "/api/employees/emp-1/license" },
@@ -1225,6 +1228,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: "/api/tenko/phone-calls/phone-book" },
     { method: "DELETE", path: "/api/tenko/phone-calls/phone-book/11111111-2222-3333-4444-555555555555" },
     { method: "PUT", path: "/api/tenko/phone-call-phones/02:00:00:00:00:0a" },
+    { method: "PUT", path: "/api/tenko/measurement-marks" },
+    { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
     { method: "GET", path: "/api/tenko/office-short-names" },
     { method: "PUT", path: "/api/tenko/office-short-names" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
