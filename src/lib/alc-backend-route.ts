@@ -667,7 +667,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 一覧 (GET) は管理画面 (admin) と MCP の tenko_seat_manager_changes (rpc)。admin の判定は alc-tenko-worker
   { match: "exact", path: "/api/tenko/seat-manager-changes", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device", "rpc"], methods: { browser: ["GET"], device: ["POST"], rpc: ["GET"] } },
   // 携帯への電話の着信履歴 (点呼受付の席と管理画面。device-data-proxy の許可表と対。権限の判定は alc-tenko-worker)
-  { match: "exact", path: "/api/tenko/phone-calls", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET", "POST"] } },
+  // 着信の一覧と電話帳 (phone-book)
+  { match: "pattern", pattern: /^\/api\/tenko\/phone-calls(\/phone-book)?$/, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET", "POST"] } },
   { match: "exact", path: "/api/tenko/phone-calls/history", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   {
     match: "pattern",
@@ -677,6 +678,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["PUT", "PATCH", "DELETE"], device: ["PUT", "PATCH", "DELETE"] },
   },
+  // 電話帳の 1 件を消す・電話の時の前後の位置
+  { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/phone-book\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["DELETE"], device: ["DELETE"] } },
+  { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/positions$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET"], device: ["GET"] } },
   {
     match: "pattern",
     pattern: /^\/api\/tenko\/phone-call-phones\/[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/,

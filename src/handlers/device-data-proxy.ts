@@ -510,12 +510,12 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/tenko\/offices$/ },
   // IT点呼の受け画面が「この席の運行管理者」を登録したことを交代の記録に残す (席は X-Device-Id。読むのは admin だけ)
   { method: "POST", pattern: /^\/api\/tenko\/seat-manager-changes$/ },
-  // 携帯への電話の着信履歴 (点呼受付の画面が自動で残し、人が手で足す・書き直す。携帯の名前も)
-  { method: "GET", pattern: /^\/api\/tenko\/phone-calls$/ },
-  { method: "POST", pattern: /^\/api\/tenko\/phone-calls(\/history)?$/ },
+  // 携帯への電話の着信履歴 (点呼受付の画面が自動で残し、人が手で足す・書き直す。携帯の名前・電話帳・電話の時の位置も)
+  { method: "GET", pattern: new RegExp(`^/api/tenko/phone-calls(/phone-book|/${UUID_SEGMENT}/positions)?$`) },
+  { method: "POST", pattern: /^\/api\/tenko\/phone-calls(\/history|\/phone-book)?$/ },
   { method: "PUT", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
   { method: "PATCH", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
-  { method: "DELETE", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/tenko/phone-calls/(phone-book/)?${UUID_SEGMENT}$`) },
   { method: "PUT", pattern: /^\/api\/tenko\/phone-call-phones\/[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },
