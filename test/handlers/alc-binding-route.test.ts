@@ -1285,6 +1285,24 @@ describe("notify の口 → ALC_NOTIFY binding (Refs ippoan/rust-alc-api#747)", 
     }
   });
 
+  it("名前の無い着信の LINE WORKS の知らせの宛先の口は画面用・管理画面用・端末用が ALC_NOTIFY へ。内部用は null。近い path は拾わない", () => {
+    const { notify, env } = setup();
+    for (const path of ["/api/notify/lineworks-notice", "/api/notify/lineworks-notice/candidates"]) {
+      for (const proxy of ["browser", "admin", "device"] as const) {
+        expect(resolveAlcBinding(path, env, proxy), `${proxy} ${path}`).toEqual({ fetcher: notify, host: "alc-notify" });
+      }
+      expect(resolveAlcBinding(path, env, "internal"), path).toBeNull();
+    }
+    for (const near of [
+      "/api/notify/lineworks-noticex",
+      "/api/notify/lineworks-notice/",
+      `/api/notify/lineworks-notice/${RID}`,
+      "/api/notify/lineworks-notice/candidates/x",
+    ]) {
+      expect(resolveAlcBinding(near, env, "device"), near).toBeNull();
+    }
+  });
+
   it("文書の配信 (pattern) は画面用だけ。管理画面用・内部用・端末用は null", () => {
     const { notify, env } = setup();
     expect(resolveAlcBinding(DISTRIBUTE, env, "browser")).toEqual({ fetcher: notify, host: "alc-notify" });

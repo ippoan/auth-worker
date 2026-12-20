@@ -479,8 +479,13 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * メールの宛先の追加 (`POST`)・グループ「アルコール検知」への出し入れ (`PUT /api/notify/alert-mail/{uuid}`) と、テスト送信
  * (`POST /api/measurements/alert-test`) を運行管理者席の鍵に開ける (ユーザー決定 2026-12-05)。見えるのはメールのある宛先の名前とメール、
  * 書けるのはメールの宛先の追加とこのグループの出し入れだけ。**汎用の宛先・グループの口 (`/api/notify/recipients`・`/api/notify/groups`) は
- * 開けない** (LINE の ID・電話番号や他のグループに届かない)。キオスク・測定台の鍵には開けない。口の実体は ippoan/alc-notify-worker、
+ * 開けない** (電話番号や他のグループに届かない)。キオスク・測定台の鍵には開けない。口の実体は ippoan/alc-notify-worker、
  * テスト送信の席の鍵の判定は ippoan/alc-measurements-worker。
+ *
+ * 名前の無い着信の LINE WORKS の知らせの宛先 (運行管理者の画面のタブ「LINE WORKS 通知」。Refs ippoan/alc-app#1130): 宛先の一覧
+ * (`GET /api/notify/lineworks-notice`)・グループ「着信の名前なし」への出し入れ (`PUT`)・LINE WORKS のメンバーの候補
+ * (`GET /api/notify/lineworks-notice/candidates`) も運行管理者席の鍵に開ける (ユーザー決定 2026-12-20。席でもメンバーから選んで足せる)。
+ * 見えるのは名前と LINE WORKS の user_id だけで、メール・電話番号は応答に無い (alc-notify-worker が載せない)。
  */
 const UUID_SEGMENT = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
@@ -572,6 +577,10 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/notify\/alert-mail$/ },
   { method: "PUT", pattern: new RegExp(`^/api/notify/alert-mail/${UUID_SEGMENT}$`) },
   { method: "POST", pattern: /^\/api\/measurements\/alert-test$/ },
+  // 名前の無い着信の LINE WORKS の知らせの宛先 (上の doc)
+  { method: "GET", pattern: /^\/api\/notify\/lineworks-notice$/ },
+  { method: "PUT", pattern: /^\/api\/notify\/lineworks-notice$/ },
+  { method: "GET", pattern: /^\/api\/notify\/lineworks-notice\/candidates$/ },
   // 運行管理者のダッシュボードの読み取り専用の画面 (オーナー決定 2026-10-31。上の doc)
   { method: "GET", pattern: /^\/api\/tenko\/dashboard$/ },
   { method: "GET", pattern: new RegExp(`^/api/measurements/${UUID_SEGMENT}$`) },
