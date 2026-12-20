@@ -685,6 +685,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 電話帳の 1 件を消す・電話の時の前後の位置
   { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/phone-book\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["DELETE"], device: ["DELETE"] } },
   { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/positions$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET"], device: ["GET"] } },
+  // 着信の番号の持ち主 (LINE WORKS の人) を引く・社員と結び付ける
+  { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/lineworks-owner$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET"], device: ["GET"] } },
+  { match: "pattern", pattern: /^\/api\/tenko\/phone-calls\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/link$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   {
     match: "pattern",
     pattern: /^\/api\/tenko\/phone-call-phones\/[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/,
