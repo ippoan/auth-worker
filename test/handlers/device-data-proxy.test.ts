@@ -1208,6 +1208,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
     { method: "PATCH", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
     { method: "DELETE", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+    { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/positions" },
+    { method: "GET", path: "/api/tenko/phone-calls/phone-book" },
+    { method: "POST", path: "/api/tenko/phone-calls/phone-book" },
+    { method: "DELETE", path: "/api/tenko/phone-calls/phone-book/11111111-2222-3333-4444-555555555555" },
     { method: "PUT", path: "/api/tenko/phone-call-phones/02:00:00:00:00:0a" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
