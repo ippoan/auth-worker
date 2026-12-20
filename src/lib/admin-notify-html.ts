@@ -95,6 +95,7 @@ export function renderAdminNotifyPage(): string {
         <button id="lw-bulk" class="btn btn-primary btn-sm">選択を一括登録</button>
       </div>
       <p class="muted" style="margin-bottom:0.5rem;">登録済みの人は、グループを選んでチェックすると、そのグループに入ります。</p>
+      <div id="lw-group-error"></div>
       <table>
         <thead>
           <tr>
@@ -178,14 +179,24 @@ ${renderAdminAuthScript()}
       document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
       if (btn.dataset.tab === 'recipients') loadRecipients();
       else if (btn.dataset.tab === 'groups') loadGroups();
-      else if (btn.dataset.tab === 'lineworks') loadLineworksUsers();
+      else if (btn.dataset.tab === 'lineworks') reloadLineworksTab();
       else if (btn.dataset.tab === 'login-activity') loadLoginActivity();
     });
   });
 
   // --- LINE WORKS users ---
+  // 全グループとそのメンバー。loadGroups だけが入れ、グループ管理の表と LINE WORKS の表の両方で使う。
+  // { id, name, description, members } の配列で、members は引けなければ null。全体の null = 取得中。
+  var notifyGroups = null;
+
+  // ユーザーとグループの両方を引き直す。表は両方そろった時点で renderLineworksUsers が描く。
+  function reloadLineworksTab() {
+    return Promise.all([loadLineworksUsers(), loadGroups()]);
+  }
+
   async function loadLineworksUsers() {
     var body = document.getElementById('lw-body');
+    window.__lwUsers = null;
     body.innerHTML = '<tr><td colspan="5" class="muted">読み込み中...</td></tr>';
     var res = await api('/notify/lineworks/users');
     if (res.status === 403) {
@@ -202,27 +213,45 @@ ${renderAdminAuthScript()}
       body.innerHTML = '<tr><td colspan="5" class="muted">LINE WORKS ユーザーがいません</td></tr>';
       return;
     }
-    body.innerHTML = users.map(function(u, idx){
-      var badge = u.already_registered
-        ? '<span class="chip chip-green">登録済</span>'
-        : '<span class="chip chip-gray">未登録</span>';
+    // store for bulk
+    window.__lwUsers = users;
+    renderLineworksUsers();
+  }
+
+  // 状態の列に、その人が入っているグループの名前を並べる。グループを選んでいれば、緑はその印だけ。
+  // 描き直すので、選んでいたチェックは外れる。
+  function renderLineworksUsers() {
+    var users = window.__lwUsers;
+    if (!users || !notifyGroups) return; // どちらかが取得中・失敗
+    var groupId = document.getElementById('lw-group').value;
+    function chip(green, label) {
+      return '<span class="chip ' + (green ? 'chip-green' : 'chip-gray') + '">' + esc(label) + '</span>';
+    }
+    document.getElementById('lw-select-all').checked = false;
+    document.getElementById('lw-body').innerHTML = users.map(function(u, idx){
+      var joined = notifyGroups.filter(function(g){
+        return g.members && g.members.some(function(m){ return m.lineworks_user_id === u.user_id; });
+      });
+      var isMember = joined.some(function(g){ return String(g.id) === groupId; });
+      var status = chip(u.already_registered && !groupId, u.already_registered ? '登録済' : '未登録') +
+        joined.map(function(g){ return chip(String(g.id) === groupId, g.name); }).join('');
       return '<tr>' +
-        '<td><input type="checkbox" class="lw-row" data-idx="' + idx + '"' + (u.already_registered ? ' data-registered="1"' : '') + '></td>' +
+        '<td><input type="checkbox" class="lw-row" data-idx="' + idx + '"' + (u.already_registered ? ' data-registered="1"' : '') + (isMember ? ' disabled' : '') + '></td>' +
         '<td>' + esc(u.user_name) + '</td>' +
         '<td>' + esc(u.email) + '</td>' +
         '<td><code>' + esc(u.user_id) + '</code></td>' +
-        '<td>' + badge + '</td>' +
+        '<td>' + status + '</td>' +
         '</tr>';
     }).join('');
-    // store for bulk
-    window.__lwUsers = users;
   }
 
-  document.getElementById('lw-reload').addEventListener('click', loadLineworksUsers);
+  document.getElementById('lw-reload').addEventListener('click', reloadLineworksTab);
+  document.getElementById('lw-group').addEventListener('change', renderLineworksUsers);
   document.getElementById('lw-select-all').addEventListener('change', function(ev){
     document.querySelectorAll('.lw-row').forEach(function(cb){
       // 登録済みの人は「全部選ぶ」では選ばない (1 人ずつ選ぶ)。外すときは全員外す。
-      if (ev.target.checked && cb.dataset.registered) return;
+      // グループに入っている人 (disabled) は触らない。
+      if (cb.disabled || (ev.target.checked && cb.dataset.registered)) return;
       cb.checked = ev.target.checked;
     });
   });
@@ -279,7 +308,7 @@ ${renderAdminAuthScript()}
       div.appendChild(ul);
       alertEl.appendChild(div);
     }
-    loadLineworksUsers();
+    reloadLineworksTab();
   });
 
   // --- Recipients ---
@@ -348,33 +377,62 @@ ${renderAdminAuthScript()}
   }
 
   // --- Groups ---
+  // 引けた値か、引けなかった理由を返す (投げない)。
+  async function fetchList(path) {
+    try {
+      var res = await api(path);
+      if (!res.ok) return { error: 'HTTP ' + res.status };
+      var list = await res.json();
+      return { list: Array.isArray(list) ? list : [] };
+    } catch (e) {
+      return { error: e.message };
+    }
+  }
+
+  var groupsSeq = 0;
+
   async function loadGroups() {
+    var seq = ++groupsSeq;
+    notifyGroups = null;
     var body = document.getElementById('group-body');
     body.innerHTML = '<tr><td colspan="4" class="muted">読み込み中...</td></tr>';
-    var res = await api('/notify/groups');
-    if (!res.ok) { body.innerHTML = '<tr><td colspan="4" class="alert alert-error">HTTP ' + res.status + '</td></tr>'; return; }
-    var groups = await res.json();
-    // update the lineworks tab's group dropdown
+    var errors = [];
+    var fetched = await fetchList('/notify/groups');
+    if (fetched.error) errors.push('グループ一覧 (' + fetched.error + ')');
+    var groups = await Promise.all((fetched.list || []).map(async function(g){
+      var members = await fetchList('/notify/groups/' + g.id + '/members');
+      if (members.error) errors.push(g.name + ' (' + members.error + ')');
+      return { id: g.id, name: g.name, description: g.description, members: members.list || null };
+    }));
+    if (seq !== groupsSeq) return; // 後から始めた読み直しに任せる
+    notifyGroups = groups;
+    document.getElementById('lw-group-error').innerHTML = errors.length === 0 ? '' :
+      '<div class="alert alert-error">グループのメンバーを読み込めませんでした: ' + esc(errors.join(' / ')) + '</div>';
+    if (fetched.error) {
+      body.innerHTML = '<tr><td colspan="4" class="alert alert-error">' + esc(fetched.error) + '</td></tr>';
+      renderLineworksUsers();
+      return;
+    }
+    // update the lineworks tab's group dropdown (選んでいたグループを保つ。消えていたら「(なし)」に戻す)
     var sel = document.getElementById('lw-group');
+    var selectedId = sel.value;
     sel.innerHTML = '<option value="">(なし)</option>' + groups.map(function(g){
       return '<option value="' + g.id + '">' + esc(g.name) + '</option>';
     }).join('');
-    if (!Array.isArray(groups) || groups.length === 0) {
+    sel.value = groups.some(function(g){ return String(g.id) === selectedId; }) ? selectedId : '';
+    renderLineworksUsers();
+    if (groups.length === 0) {
       body.innerHTML = '<tr><td colspan="4" class="muted">グループがありません</td></tr>';
       return;
     }
-    // fetch each group's members count
-    var rows = await Promise.all(groups.map(async function(g){
-      var mres = await api('/notify/groups/' + g.id + '/members');
-      var count = mres.ok ? (await mres.json()).length : '?';
+    body.innerHTML = groups.map(function(g){
       return '<tr>' +
         '<td>' + esc(g.name) + '</td>' +
         '<td>' + esc(g.description || '') + '</td>' +
-        '<td>' + count + '</td>' +
+        '<td>' + (g.members ? g.members.length : '?') + '</td>' +
         '<td><button class="btn btn-red btn-sm group-delete" data-id="' + g.id + '">削除</button></td>' +
         '</tr>';
-    }));
-    body.innerHTML = rows.join('');
+    }).join('');
     document.querySelectorAll('.group-delete').forEach(function(btn){
       btn.addEventListener('click', async function(){
         if (!confirm('このグループを削除しますか？(メンバーリンクも削除されます)')) return;
@@ -467,8 +525,7 @@ ${renderAdminAuthScript()}
   document.getElementById('la-source').addEventListener('change', renderLoginActivity);
 
   // initial load
-  loadLineworksUsers();
-  loadGroups();
+  reloadLineworksTab();
 })();
 </script>
 </body>
