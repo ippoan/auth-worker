@@ -287,6 +287,10 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     host: "alc-notify",
     proxies: ["browser", "admin", "device"],
   },
+  // 名前の無い着信の LINE WORKS の知らせの宛先 (alc-app のタブ「LINE WORKS 通知」)。グループ「着信の名前なし」だけの口で、
+  // 運行管理者席の鍵 (device) でも引く (device-data-proxy の TENKO_MANAGER_ROUTES)。Refs ippoan/alc-app#1130
+  { match: "exact", path: "/api/notify/lineworks-notice", binding: "ALC_NOTIFY", host: "alc-notify", proxies: ["browser", "admin", "device"] },
+  { match: "exact", path: "/api/notify/lineworks-notice/candidates", binding: "ALC_NOTIFY", host: "alc-notify", proxies: ["browser", "admin", "device"] },
   // 文書とメールの閲覧 (W8c-1) と文書の書きの口 (W8c-2)。画面用だけ。行ごとに method を絞る (表は最初に当たった行で決まる)。
   // /api/notify/ingest は載せない (上の注)
   {

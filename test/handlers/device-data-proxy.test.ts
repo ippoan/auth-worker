@@ -577,6 +577,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       // アルコール検知メールの宛先とテスト送信は運行管理者席の鍵だけ (キオスクには開けない)
       { method: "GET", path: "/api/notify/alert-mail" },
       { method: "POST", path: "/api/notify/alert-mail" },
+      { method: "GET", path: "/api/notify/lineworks-notice" },
+      { method: "PUT", path: "/api/notify/lineworks-notice" },
+      { method: "GET", path: "/api/notify/lineworks-notice/candidates" },
       { method: "POST", path: "/api/measurements/alert-test" },
       // 社員の作成は開けない (点検用の 1 人だけ専用の口で作る)。点検の口も POST だけ
       { method: "POST", path: "/api/employees" },
@@ -905,6 +908,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: "/api/notify/alert-mail" },
     { method: "PUT", path: `/api/notify/alert-mail/${MID}` },
     { method: "POST", path: "/api/measurements/alert-test" },
+    // 名前の無い着信の LINE WORKS の知らせの宛先 (一覧・出し入れ・候補。ユーザー決定 2026-12-20)
+    { method: "GET", path: "/api/notify/lineworks-notice" },
+    { method: "PUT", path: "/api/notify/lineworks-notice" },
+    { method: "GET", path: "/api/notify/lineworks-notice/candidates" },
   ];
 
   for (const { method, path } of ALLOWED) {
@@ -1004,6 +1011,11 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       { method: "PUT", path: "/api/notify/alert-mail" },
       { method: "PUT", path: "/api/notify/alert-mail/not-a-uuid" },
       { method: "PUT", path: `/api/notify/alert-mail/${MID}/x` },
+      { method: "POST", path: "/api/notify/lineworks-notice" },
+      { method: "DELETE", path: "/api/notify/lineworks-notice" },
+      { method: "PUT", path: `/api/notify/lineworks-notice/${MID}` },
+      { method: "PUT", path: "/api/notify/lineworks-notice/candidates" },
+      { method: "GET", path: "/api/notify/lineworks/users" },
       { method: "GET", path: "/api/measurements/alert-test" },
       { method: "POST", path: "/api/measurements/bp-report-test" },
     ];
@@ -2000,6 +2012,8 @@ describe("device-bp-station role (血圧測定台、Refs ippoan/alc-app#353)", (
       { method: "GET", path: "/api/employees/by-code/1234/x" },
       // アルコール検知メールの宛先とテスト送信は運行管理者席の鍵だけ
       { method: "GET", path: "/api/notify/alert-mail" },
+      { method: "GET", path: "/api/notify/lineworks-notice" },
+      { method: "GET", path: "/api/notify/lineworks-notice/candidates" },
       { method: "POST", path: "/api/measurements/alert-test" },
       // kiosk が通せる他の口 (測定台には要らない)。
       { method: "GET", path: "/api/employees" },
