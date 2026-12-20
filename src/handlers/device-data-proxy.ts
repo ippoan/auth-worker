@@ -522,6 +522,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "PATCH", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/phone-calls/(phone-book/)?${UUID_SEGMENT}$`) },
   { method: "PUT", pattern: /^\/api\/tenko\/phone-call-phones\/[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/ },
+  // 検知器の測定に付ける始業・中間・終業の印と、その頃の車両 (引くのは POST。測定の組を本文で渡すため)
+  { method: "PUT", pattern: /^\/api\/tenko\/measurement-marks$/ },
+  { method: "POST", pattern: /^\/api\/tenko\/measurement-marks\/lookup$/ },
   // 着信履歴に出す営業所の略称 (一覧と登録)
   { method: "GET", pattern: /^\/api\/tenko\/office-short-names$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/office-short-names$/ },
