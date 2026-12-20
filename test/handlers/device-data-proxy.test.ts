@@ -1202,6 +1202,13 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: `/api/tenko/sessions/${MID}/close-interrupted` },
     // IT点呼の画面の遠隔点呼の試験が相手の営業所を選ぶ (一覧の GET だけ)
     { method: "GET", path: "/api/tenko/offices" },
+    { method: "GET", path: "/api/tenko/phone-calls" },
+    { method: "POST", path: "/api/tenko/phone-calls" },
+    { method: "POST", path: "/api/tenko/phone-calls/history" },
+    { method: "PUT", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+    { method: "PATCH", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+    { method: "DELETE", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+    { method: "PUT", path: "/api/tenko/phone-call-phones/02:00:00:00:00:0a" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
