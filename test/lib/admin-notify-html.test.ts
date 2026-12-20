@@ -156,8 +156,29 @@ const LW_USERS = [
   { user_id: "u-reg", user_name: "登録済みの人", email: "reg@example.com", already_registered: true },
 ];
 
-/** 画面の script を実行し、描かれた行 (lw-body の HTML) から checkbox を組み立てる。 */
-async function openLineworksTab() {
+/** 表の HTML から checkbox を組み立てる。 */
+function parseRows(html: string): FakeElement[] {
+  return [...html.matchAll(/<input type="checkbox" class="lw-row"([^>]*)>/g)].map((m) => {
+    const attrs = m[1] ?? "";
+    const el = fakeElement();
+    el.disabled = /\bdisabled\b/.test(attrs);
+    for (const [, key, value] of attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)) el.dataset[key ?? ""] = value ?? "";
+    return el;
+  });
+}
+
+const GROUPS = [
+  { id: "g-1", name: "グループ 1" },
+  { id: "g-2", name: "グループ 2" },
+];
+
+/**
+ * 画面の script を実行する。行は lw-body へ書かれるたびに作り直す。
+ * members はグループの id ごとのメンバー取得の応答。
+ */
+async function openLineworksTab(
+  members: (groupId: string) => Response | Promise<Response> = () => Response.json([]),
+) {
   const script = [...renderAdminNotifyPage().matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map((m) => m[1] ?? "")
     .find((s) => s.includes("loadLineworksUsers"));
@@ -168,6 +189,15 @@ async function openLineworksTab() {
     return el;
   };
   let rows: FakeElement[] = [];
+  let bodyHtml = "";
+  Object.defineProperty(byId("lw-body"), "innerHTML", {
+    get: () => bodyHtml,
+    set: (html: string) => {
+      bodyHtml = html;
+      rows = parseRows(html);
+    },
+  });
+  const server = { groups: GROUPS };
   const document = {
     getElementById: byId,
     querySelectorAll: (selector: string) => {
@@ -182,7 +212,12 @@ async function openLineworksTab() {
       posts.push({ path, body: JSON.parse(opts.body ?? "null") as unknown });
       return Response.json({ created: 0, updated: 1, skipped: [] });
     }
-    return Response.json(path.endsWith("/notify/lineworks/users") ? LW_USERS : []);
+    const groupId = path.match(/\/notify\/groups\/([^/]+)\/members$/)?.[1];
+    if (groupId) return members(groupId);
+    if (path.endsWith("/notify/groups")) {
+      return Response.json(server.groups);
+    }
+    return Response.json(LW_USERS);
   };
   const window = { __adminAuth: { requireToken: () => "token" } };
   new Function("window", "document", "fetch", "setTimeout", script ?? "")(
@@ -191,18 +226,49 @@ async function openLineworksTab() {
     fetchStub,
     () => 0,
   );
-  await vi.waitFor(() => expect(byId("lw-body").innerHTML).toContain("lw-row"));
-  rows = [...byId("lw-body").innerHTML.matchAll(/<input type="checkbox" class="lw-row"([^>]*)>/g)].map((m) => {
-    const attrs = m[1] ?? "";
-    const el = fakeElement();
-    el.disabled = /\bdisabled\b/.test(attrs);
-    for (const [, key, value] of attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)) el.dataset[key ?? ""] = value ?? "";
-    return el;
+  await vi.waitFor(() => {
+    expect(rows).toHaveLength(2);
+    expect(byId("lw-group").innerHTML).toContain("g-2");
   });
-  const [unregistered, registered] = rows;
-  if (!unregistered || !registered) throw new Error("行が 2 つ描かれていない");
-  return { byId, posts, unregistered, registered };
+  const row = (index: number): FakeElement => {
+    const el = rows[index];
+    if (!el) throw new Error(`行 ${index} が描かれていない`);
+    return el;
+  };
+  return {
+    byId,
+    posts,
+    server,
+    get unregistered() {
+      return row(0);
+    },
+    get registered() {
+      return row(1);
+    },
+    /** 状態の列の [色, 文言]。 */
+    chips: () => [...bodyHtml.matchAll(/chip-(green|gray)">([^<]*)</g)].map((m) => [m[1], m[2]]),
+    selectGroup: async (id: string) => {
+      byId("lw-group").value = id;
+      await byId("lw-group").fire("change");
+    },
+  };
 }
+
+const PLAIN = [
+  ["gray", "未登録"],
+  ["green", "登録済"],
+];
+const REGISTERED_IS_MEMBER = [
+  ["gray", "未登録"],
+  ["green", "グループに登録済"],
+];
+const NOBODY_IS_MEMBER = [
+  ["gray", "未登録"],
+  ["gray", "登録済"],
+];
+/** g-1 にだけ登録済みの人が入っている。 */
+const membersOfG1 = (groupId: string) =>
+  Response.json(groupId === "g-1" ? [{ id: "r-1", lineworks_user_id: "u-reg" }] : []);
 
 describe("LINE WORKS から追加: 登録済みの人をグループへ入れる", () => {
   it("登録済みの人も選べて、グループを選ぶと group_ids 付きで recipients/bulk へ送る", async () => {
@@ -257,5 +323,95 @@ describe("LINE WORKS から追加: 登録済みの人をグループへ入れる
     expect(renderAdminNotifyPage()).toContain(
       "登録済みの人は、グループを選んでチェックすると、そのグループに入ります。",
     );
+  });
+});
+
+describe("LINE WORKS から追加: 選んだグループに入っているかの表示", () => {
+  it("グループを選ぶと状態の列が変わり、「(なし)」に戻すと元の表示に戻る", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    expect(tab.chips()).toEqual(PLAIN);
+    await tab.selectGroup("g-1");
+    expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER);
+    expect([tab.unregistered.disabled, tab.registered.disabled]).toEqual([false, true]);
+    await tab.selectGroup("g-2");
+    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+    expect(tab.registered.disabled).toBe(false);
+    await tab.selectGroup("");
+    expect(tab.chips()).toEqual(PLAIN);
+    expect(tab.registered.disabled).toBe(false);
+  });
+
+  it("切り替えると、選んでいたチェックと「全部選ぶ」が外れる", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    tab.unregistered.checked = true;
+    tab.byId("lw-select-all").checked = true;
+    await tab.selectGroup("g-2");
+    expect([tab.unregistered.checked, tab.byId("lw-select-all").checked]).toEqual([false, false]);
+  });
+
+  it.each([
+    ["HTTP エラー", () => new Response(null, { status: 502 }), "HTTP 502"],
+    ["通信の失敗", () => Promise.reject(new Error("offline")), "offline"],
+  ])("メンバーを引けなければ今の表示のまま理由を出し、次に引ければ消す (%s)", async (_name, fail, reason) => {
+    let broken = false;
+    const tab = await openLineworksTab((id) => (broken && id === "g-1" ? fail() : membersOfG1(id)));
+    broken = true;
+    await tab.selectGroup("g-1");
+    expect(tab.chips()).toEqual(PLAIN);
+    expect(tab.byId("lw-group-error").innerHTML).toContain(reason);
+    await tab.selectGroup("g-2");
+    expect(tab.byId("lw-group-error").innerHTML).toBe("");
+  });
+
+  it("続けて切り替えたら、遅れて届いた前のグループの結果は出さない", async () => {
+    let held = false;
+    let release: (res: Response) => void = () => {};
+    const tab = await openLineworksTab((id) => {
+      if (id !== "g-1" || !held) return membersOfG1(id);
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    });
+    held = true;
+    const first = tab.selectGroup("g-1");
+    await tab.selectGroup("g-2");
+    release(membersOfG1("g-1"));
+    await first;
+    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+  });
+
+  it("「再読み込み」の後も、選んでいるグループの表示になる", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    await tab.selectGroup("g-1");
+    await tab.byId("lw-reload").fire("click");
+    expect(tab.byId("lw-group").value).toBe("g-1");
+    expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER);
+  });
+
+  it("一括登録で入れた後は、入れた人が「グループに登録済」になる", async () => {
+    let added = false;
+    const tab = await openLineworksTab((id) => (added ? membersOfG1(id) : Response.json([])));
+    await tab.selectGroup("g-1");
+    expect(tab.chips()).toEqual(NOBODY_IS_MEMBER);
+    tab.registered.checked = true;
+    added = true;
+    await tab.byId("lw-bulk").fire("click");
+    await vi.waitFor(() => expect(tab.chips()).toEqual(REGISTERED_IS_MEMBER));
+    expect(tab.posts).toHaveLength(1);
+    expect(tab.byId("lw-group").value).toBe("g-1");
+  });
+
+  it("グループ一覧を読み直しても選択を保ち、選んでいたグループが消えていれば「(なし)」に戻す", async () => {
+    const tab = await openLineworksTab(membersOfG1);
+    await tab.selectGroup("g-1");
+    tab.byId("group-name").value = "グループ 3";
+    await tab.byId("group-create").fire("click");
+    await vi.waitFor(() => expect(tab.posts).toHaveLength(1));
+    expect(tab.byId("lw-group").value).toBe("g-1");
+    tab.server.groups = GROUPS.slice(1);
+    tab.byId("group-name").value = "グループ 4";
+    await tab.byId("group-create").fire("click");
+    await vi.waitFor(() => expect(tab.byId("lw-group").value).toBe(""));
+    expect(tab.chips()).toEqual(PLAIN);
   });
 });
