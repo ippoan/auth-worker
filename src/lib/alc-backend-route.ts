@@ -689,6 +689,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["PUT"], device: ["PUT"] },
   },
+  // 着信履歴に出す営業所の略称
+  { match: "exact", path: "/api/tenko/office-short-names", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET"] } },
   {
     match: "pattern",

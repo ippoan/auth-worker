@@ -517,6 +517,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "PATCH", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/phone-calls/(phone-book/)?${UUID_SEGMENT}$`) },
   { method: "PUT", pattern: /^\/api\/tenko\/phone-call-phones\/[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/ },
+  // 着信履歴に出す営業所の略称 (一覧と登録)
+  { method: "GET", pattern: /^\/api\/tenko\/office-short-names$/ },
+  { method: "PUT", pattern: /^\/api\/tenko\/office-short-names$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },
   // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開・中断で終了 (上の doc)
