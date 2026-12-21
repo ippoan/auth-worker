@@ -3947,3 +3947,71 @@ describe("dtakologs の書き戻しの内部口は振り分けの表に載せな
     }
   });
 });
+
+describe("日報・ETC利用明細書の PDF → ALC_DTAKO binding (Refs ippoan/alc-app#1191)", () => {
+  const PROXIES = ["browser", "internal", "device", "admin", "rpc"] as const;
+  const RECENT = "/api/dtako/print-docs/recent";
+  const ONE = ["/api/dtako/print-docs/2612210800000000001/daily", "/api/dtako/print-docs/2612210800000000001/etc"];
+
+  it("保存は RPC の POST だけ、一覧と 1 件は画面用・端末用の GET だけ", () => {
+    const { dtako, env } = setup();
+    const target = { fetcher: dtako, host: "alc-dtako" };
+    for (const proxy of PROXIES) {
+      for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+        const save = proxy === "rpc" && method === "POST" ? target : null;
+        expect(resolveAlcBinding("/api/dtako/print-docs", env, proxy, method), `${proxy} ${method} save`).toEqual(save);
+        const read = (proxy === "browser" || proxy === "device") && method === "GET" ? target : null;
+        for (const path of [RECENT, ...ONE]) {
+          expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toEqual(read);
+        }
+      }
+    }
+  });
+
+  it("運行 NO が数字でない・種類が daily/etc でない・近い名前は回らない", () => {
+    const { env } = setup();
+    for (const path of [
+      "/api/dtako/print-docs/",
+      "/api/dtako/print-docs/recent/x",
+      "/api/dtako/print-docs/abc/daily",
+      "/api/dtako/print-docs/123/pdf",
+      "/api/dtako/print-docs/123/daily/x",
+      "/api/dtako/print-docs/123",
+      "/api/dtako/print-docsx",
+    ]) {
+      for (const proxy of PROXIES) {
+        expect(resolveAlcBinding(path, env, proxy, "GET"), `${proxy} ${path}`).toBeNull();
+      }
+    }
+  });
+
+  it("キオスクの鍵の GET 2 口は binding に届く (X-Tenant-ID は鍵のテナント)", async () => {
+    const { dtako, cloudRun, env } = setup();
+    const token = await signTestJwt({ sub: "alarm:0011223344556677", tenant_id: TENANT, role: DEVICE_ROLE_KIOSK }, TEST_JWT_SECRET);
+    for (const path of [`${RECENT}?minutes=60`, ONE[0]!]) {
+      const res = await handleDeviceDataProxy(
+        new Request(`https://auth.test.example/device-data-proxy${path}`, { method: "GET", headers: { Authorization: `Bearer ${token}` } }),
+        env,
+      );
+      expect(await res.text()).toBe("from-binding");
+    }
+    expect(dtako.fetch.mock.calls.map((c) => c[0])).toEqual([`https://alc-dtako${RECENT}?minutes=60`, `https://alc-dtako${ONE[0]}`]);
+    expect((dtako.fetch.mock.calls[0]![1]!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+    expect(cloudRun).not.toHaveBeenCalled();
+  });
+
+  it("★ 運行管理者席・測定台の鍵は GET 2 口に届かない (403)", async () => {
+    const { dtako, env } = setup();
+    for (const role of [DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION]) {
+      const token = await signTestJwt({ sub: "alarm:0011223344556677", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+      for (const path of [RECENT, ONE[1]!]) {
+        const res = await handleDeviceDataProxy(
+          new Request(`https://auth.test.example/device-data-proxy${path}`, { method: "GET", headers: { Authorization: `Bearer ${token}` } }),
+          env,
+        );
+        expect(res.status, `${role} ${path}`).toBe(403);
+      }
+    }
+    expect(dtako.fetch).not.toHaveBeenCalled();
+  });
+});

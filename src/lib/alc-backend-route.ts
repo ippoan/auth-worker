@@ -97,6 +97,9 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * (rust-ichibanboshi の勤怠 Worker = `KintaiAlcEntrypoint`)。`/api/dtako/events/etags` は RPC (`KintaiAlcEntrypoint` と
  * `InternalEntrypoint` の `FORWARDABLE_PATHS` = dtako-scraper-relay)・画面用 (nuxt-dtako-admin の取り込み後の答え合わせ)・
  * 端末用 (dtako relay の端末 role)。etags の ETag は呼び手の月の指紋の入力で、worker も同じ形 (引用符の無い MD5) を返す。
+ * 日報・ETC利用明細書の PDF (Refs ippoan/alc-app#1191) も `alc-dtako` へ回す。保存 `POST /api/dtako/print-docs` (完全一致) は RPC だけ
+ * (`InternalEntrypoint` の `FORWARDABLE_PATHS` = dtako-scraper-relay)、一覧 `GET /api/dtako/print-docs/recent` (完全一致) と
+ * 1 件 `GET /api/dtako/print-docs/{unko_no}/{daily|etc}` (運行 NO は数字に固定) は画面用と端末用 (キオスクの鍵だけ) の GET だけ。
  * 画面向けの読み取りと分類の更新 (W5c-1、Refs ippoan/rust-alc-api#680) も `alc-dtako` へ回す。画面用の proxy だけ:
  * 乗務員・車両・セグメント (`/api/drivers`・`/api/vehicles`・`/api/work-times`、完全一致)、日別 (`/api/daily-hours/`、
  * 1 日ぶんのセグメントを含む prefix)、運行 (`/api/operations/`、一覧・カレンダー・1 件の取得と削除・CSV を含む prefix)、
@@ -191,6 +194,25 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/dvr/file", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["internal"], methods: { internal: ["GET"] } },
   { match: "exact", path: "/api/dtako/events", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["rpc"] },
   { match: "exact", path: "/api/dtako/events/etags", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["rpc", "browser", "device"] },
+  // 日報・ETC利用明細書の PDF (Refs ippoan/alc-app#1191)。保存は RPC の POST だけ (dtako-scraper-relay の 10 分 tick)、
+  // 一覧と 1 件の取得は画面用と端末用の GET だけ (通常点呼の画面の印刷の表)。端末用に通すかは device-data-proxy の KIOSK_ROUTES が決める
+  { match: "exact", path: "/api/dtako/print-docs", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["rpc"], methods: { rpc: ["POST"] } },
+  {
+    match: "exact",
+    path: "/api/dtako/print-docs/recent",
+    binding: "ALC_DTAKO",
+    host: "alc-dtako",
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET"], device: ["GET"] },
+  },
+  {
+    match: "pattern",
+    pattern: /^\/api\/dtako\/print-docs\/[0-9]{1,32}\/(daily|etc)$/,
+    binding: "ALC_DTAKO",
+    host: "alc-dtako",
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET"], device: ["GET"] },
+  },
   // 画面向けの読み取りと分類の更新 (W5c-1)。画面用だけ (内部用の operations と、relay も呼ぶ scraper/history を除く)
   // 運行管理者席 (device-tenko-manager) の読み取り専用の画面が呼ぶ GET (乗務員・日別・基準値・機器故障) だけ端末用にも回す。
   // 端末用に通すかは device-data-proxy の TENKO_MANAGER_ROUTES が決める (method は GET のみ)

@@ -19,6 +19,12 @@ branches = true
 path = "src/lib/device-pair.ts"
 branches = true
 
+# Refs ippoan/alc-app#1191: 端末のプリンターの宛先の規則 (拡張・host と同じ規則)。緩むと LAN の外や
+# 631 以外の宛先が保存され、印刷の PDF がそこへ送られうるので 100% を維持する。
+[[files]]
+path = "src/lib/printer-addr.ts"
+branches = true
+
 # Refs ippoan/alc-app#1114: 端末の管理を使ってよい人 (運行管理者・システム管理者) の判定。
 # 判定が緩むと、ほかの利用者が端末の鍵を発行・失効できてしまうので 100% を維持する。
 [[files]]

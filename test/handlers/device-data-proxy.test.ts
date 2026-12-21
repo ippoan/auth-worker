@@ -3261,3 +3261,108 @@ describe("顔の登録 PUT /api/employees/{id}/face・POST /api/upload/face-phot
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  // 合成値 (本番の識別子ではない)
+  const OTHER_TENANT = "22222222-2222-2222-2222-222222222222";
+  const FP = "0011223344556677";
+  const OTHER_FP = "8899aabbccddeeff";
+  const PRINTER = "/device-data-proxy/api/device/printer";
+
+  const tokenFor = (role: string, sub = `alarm:${FP}`, tenant = TENANT) =>
+    signTestJwt({ sub, tenant_id: tenant, role }, TEST_JWT_SECRET);
+  function okFetch() {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => new Response("{}", { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+  const record = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({ pubkey: "x", tenant_id: TENANT, label: "k", usage: "kiosk", created_at: 1, ...over });
+  const kvEnv = (data: Record<string, string>) => env({ AUTH_CONFIG: createMockKV(data) });
+  const call = async (path: string, method: string, role: string, e = env(), sub?: string, tenant?: string) =>
+    handleDeviceDataProxy(req(path, { method, token: await tokenFor(role, sub, tenant) }), e);
+
+  it("キオスクの鍵: GET /api/tenko/offices と PDF の 2 口は forward する", async () => {
+    const fetchMock = okFetch();
+    for (const path of ["/api/tenko/offices", "/api/dtako/print-docs/recent?minutes=60", "/api/dtako/print-docs/123/etc"]) {
+      const res = await call(`/device-data-proxy${path}`, "GET", DEVICE_ROLE_KIOSK);
+      expect(res.status, path).toBe(200);
+    }
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
+      "https://alc-api.test.example/api/tenko/offices",
+      "https://alc-api.test.example/api/dtako/print-docs/recent?minutes=60",
+      "https://alc-api.test.example/api/dtako/print-docs/123/etc",
+    ]);
+  });
+
+  it("★ キオスクの鍵: POST /api/tenko/offices・PDF の口の POST・形の違う 1 件は 403", async () => {
+    const fetchMock = okFetch();
+    for (const [method, path] of [
+      ["POST", "/api/tenko/offices"],
+      ["POST", "/api/dtako/print-docs"],
+      ["POST", "/api/dtako/print-docs/recent"],
+      ["DELETE", "/api/dtako/print-docs/123/daily"],
+      ["GET", "/api/dtako/print-docs/abc/daily"],
+      ["GET", "/api/dtako/print-docs/123/pdf"],
+    ]) {
+      const res = await call(`/device-data-proxy${path}`, method!, DEVICE_ROLE_KIOSK);
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("運行管理者席の鍵: GET /api/tenko/offices は従来どおり通り、PDF の 2 口とプリンターは 403", async () => {
+    const fetchMock = okFetch();
+    expect((await call("/device-data-proxy/api/tenko/offices", "GET", DEVICE_ROLE_TENKO_MANAGER)).status).toBe(200);
+    for (const path of ["/api/dtako/print-docs/recent", "/api/dtako/print-docs/123/daily", "/api/device/printer"]) {
+      expect((await call(`/device-data-proxy${path}`, "GET", DEVICE_ROLE_TENKO_MANAGER)).status, path).toBe(403);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("GET /api/device/printer: 自分の鍵の記録の値を返し、転送しない", async () => {
+    const fetchMock = okFetch();
+    const e = kvEnv({
+      [`alarmkey:${FP}`]: record({ printer: "192.168.1.20:631" }),
+      [`alarmkey:${OTHER_FP}`]: record({ printer: "10.0.0.9:631" }),
+    });
+    const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, e);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual({ printer: "192.168.1.20:631" });
+    // 他の端末を指す引数は無い (query は無視して自分の値を返す)
+    const withQuery = await handleDeviceDataProxy(
+      req(`${PRINTER}?fingerprint=${OTHER_FP}`, { method: "GET", token: await tokenFor(DEVICE_ROLE_KIOSK) }),
+      e,
+    );
+    expect(await withQuery.json()).toEqual({ printer: "192.168.1.20:631" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ GET /api/device/printer: 未設定・記録無し・他テナント・失効済み・鍵でない sub は null", async () => {
+    const fetchMock = okFetch();
+    const cases: Array<[string, Record<string, string>, string | undefined, string | undefined]> = [
+      ["未設定", { [`alarmkey:${FP}`]: record() }, undefined, undefined],
+      ["null", { [`alarmkey:${FP}`]: record({ printer: null }) }, undefined, undefined],
+      ["記録無し", {}, undefined, undefined],
+      ["他テナントの記録", { [`alarmkey:${FP}`]: record({ tenant_id: OTHER_TENANT, printer: "10.0.0.1:631" }) }, undefined, undefined],
+      ["失効済み", { [`alarmkey:${FP}`]: record({ revoked_at: 2, printer: "10.0.0.1:631" }) }, undefined, undefined],
+      ["鍵でない sub", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631" }) }, FP, undefined],
+      ["sub が空", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631" }) }, "", undefined],
+      ["鍵のテナントと token のテナントが違う", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631" }) }, undefined, OTHER_TENANT],
+    ];
+    for (const [label, data, sub, tenant] of cases) {
+      const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, kvEnv(data), sub, tenant);
+      expect(res.status, label).toBe(200);
+      expect(await res.json(), label).toEqual({ printer: null });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ POST /api/device/printer は 403 (端末からは書けない)", async () => {
+    const res = await call(PRINTER, "POST", DEVICE_ROLE_KIOSK);
+    expect(res.status).toBe(403);
+  });
+});

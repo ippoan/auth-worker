@@ -71,6 +71,11 @@ import {
  *   ここは method を見ないが、振り分けの表 (`alc-backend-route.ts`) の rpc 行が GET に
  *   絞っているので、GET 以外は binding に届かず 404。
  *
+ * - `/api/dtako/print-docs` — 通常点呼の画面で印刷する日報・ETC利用明細書の PDF の保存 (Refs ippoan/alc-app#1191)。
+ *   呼び手は dtako-scraper-relay だけ (動態の取り込みと同じ 10 分 tick)、tenant は `DTAKO_ACCOUNTS` の tenant_id
+ *   (theearth の応答からは決めない)。1 運行 1 種類 1 回の POST。振り分けの表の rpc 行が POST に絞っているので、
+ *   POST 以外は binding に届かず 404。
+ *
  * **method は見ない** (`.has(path)` のみで判定、下の FORWARDABLE_PATHS 参照) —
  * `/api/scraper/history` の 1 行で GET (履歴を読む = #933) と POST (無人実行を
  * 載せる = #931) の両方が通る。読めない履歴に書いても意味が無いので意図的に
@@ -96,6 +101,7 @@ const FORWARDABLE_PATHS: ReadonlySet<string> = new Set([
   "/api/timecard/cards/delete-by-card",
   "/api/dtako-logs/current",
   "/api/car-inspections/current",
+  "/api/dtako/print-docs",
 ]);
 
 /** `forwardAlcTenantData` の引数。RPC 越しに渡るので serializable な素の値だけ。 */

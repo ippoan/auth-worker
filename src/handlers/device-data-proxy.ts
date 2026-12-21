@@ -46,6 +46,10 @@ import {
   DEVICE_ROLE_BP_STATION,
   DEVICE_ROLE_CAM_HOST,
 } from "../lib/device";
+import { getAlarmKeyRecord } from "./alarm-key";
+
+/** `/device/alarm-token` が出す端末の token の sub の頭 (`alarm:<fingerprint>`。alarm-key.ts の一覧の `sub` と同じ形)。 */
+const ALARM_SUB_PREFIX = "alarm:";
 
 const ROUTE_PREFIX = "/device-data-proxy";
 
@@ -260,6 +264,12 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 管理画面の社員の作成 (`POST /api/employees`) は開けないまま — この口で作れるのは社員番号・名前・役割が固定の 1 人だけで、
  * 端末の送る値では何も決まらない。キオスクの鍵だけ (測定台・運行管理者席には開けない)。
  *
+ * 日報・ETC利用明細書の印刷 (Refs ippoan/alc-app#1191): 通常点呼の画面が、端末の営業所の車両のうち直近に読み取った運行を
+ * 表にして印刷する。読むだけの GET 4 本 — 営業所の一覧 (`GET /api/tenko/offices`。端末の営業所の車両を引く)、PDF の一覧
+ * (`GET /api/dtako/print-docs/recent`)、PDF 1 件 (`GET /api/dtako/print-docs/{unko_no}/{daily|etc}`、運行 NO は数字に固定)、
+ * この端末のプリンター (`GET /api/device/printer`。転送せず auth-worker が鍵の記録から返す。下の `handleDevicePrinter`)。
+ * **キオスクの鍵だけ** — 運行管理者席・測定台の鍵には開けない。
+ *
  * 点呼の設定 (`GET /api/tenko/settings`、Refs yhonda-ohishi-alc/alc-app#676): 企業設定「体温・血圧が許容幅外のときの動き」
  * (中断 / 自動で遠隔点呼へ / 取り消し) をキオスクが読み、中断の画面のボタンを出し分ける。**読むだけ** — 設定の変更
  * (`PUT /api/tenko/settings`) は運行管理者席の鍵 (`TENKO_MANAGER_ROUTES`) だけに残す。
@@ -348,6 +358,11 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "PUT", pattern: /^\/api\/tenko\/sessions\/[^/]+\/escalate-remote$/ },
   { method: "POST", pattern: /^\/api\/car-inspections\/lookup$/ },
   { method: "POST", pattern: /^\/api\/timecard\/cards\/lookup$/ },
+  // 通常点呼の画面の印刷の表 (上の doc。Refs ippoan/alc-app#1191): 営業所の一覧・日報と ETC の PDF の一覧と 1 件・この端末のプリンター
+  { method: "GET", pattern: /^\/api\/tenko\/offices$/ },
+  { method: "GET", pattern: /^\/api\/dtako\/print-docs\/recent$/ },
+  { method: "GET", pattern: /^\/api\/dtako\/print-docs\/[0-9]{1,32}\/(daily|etc)$/ },
+  { method: "GET", pattern: /^\/api\/device\/printer$/ },
 ];
 
 /**
@@ -811,6 +826,27 @@ function isBugReportNoticeGroup(backendPath: string, url: URL): boolean {
   );
 }
 
+/** 端末が自分のプリンターを読む口 (auth-worker 自身が応える。KIOSK_ROUTES の doc)。 */
+const DEVICE_PRINTER_PATH = "/api/device/printer";
+
+/**
+ * 検証済みの端末の token の sub (`alarm:<fingerprint>`) が指す**その端末自身の**鍵の記録の printer を返す。
+ * 他の端末を指す引数は無い。sub が鍵の形でない・記録が無い・他テナント・失効済み・未設定はどれも null。
+ */
+async function readOwnDevicePrinter(env: Env, sub: unknown, tenantId: string): Promise<string | null> {
+  if (typeof sub !== "string" || !sub.startsWith(ALARM_SUB_PREFIX)) return null;
+  const record = await getAlarmKeyRecord(env, sub.slice(ALARM_SUB_PREFIX.length));
+  if (!record || record.tenant_id !== tenantId || record.revoked_at !== undefined) return null;
+  return record.printer ?? null;
+}
+
+function jsonNoStore200(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
 function jsonError(status: number, error: string): Response {
   return new Response(JSON.stringify({ error }), {
     status,
@@ -871,6 +907,11 @@ export async function handleDeviceDataProxy(request: Request, env: Env): Promise
     !(await isVeinAuthLogTenant(env, tenantId))
   ) {
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  }
+
+  // ── ②'' この端末のプリンター (Refs ippoan/alc-app#1191): 転送せず、鍵の記録から返す。上の許可表を通った後でだけ来る。
+  if (request.method === "GET" && backendPath === DEVICE_PRINTER_PATH) {
+    return jsonNoStore200({ printer: await readOwnDevicePrinter(env, payload.sub, tenantId) });
   }
 
   // ── ③ forward 用ヘッダ (X-Tenant-ID は device record 由来、client からは詐称不能) ──
