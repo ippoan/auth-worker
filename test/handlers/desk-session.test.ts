@@ -54,7 +54,7 @@ describe("desk-session", () => {
     expect(upsert).toHaveBeenCalledWith(env, { google_sub: "g1", email: "u@example.com", name: "U" });
   });
 
-  it("LINE WORKS で入ったログインは LINE WORKS の口で引き直す。idp は載せない", async () => {
+  it("LINE WORKS で入ったログインは LINE WORKS の口で引き直す。idp は lineworks", async () => {
     const id = { lineworks_id: "lw1", tenant_id: "t1", email: "u@example.com", name: "U" };
     const lw = (await issueDeskSession(env, { ...id, origin: ORIGIN })).split(";")[0]!;
     vi.mocked(upsertLineworksUser).mockResolvedValueOnce(USER);
@@ -64,8 +64,7 @@ describe("desk-session", () => {
     expect(upsert).not.toHaveBeenCalled();
     expect(await listDeskSeats(env, "t1")).toMatchObject([{ email: "u@example.com", provider: "lineworks" }]);
     const body = (await res.json()) as { access_token: string };
-    expect(decodeJwtPayload(body.access_token)).toMatchObject({ sub: "u1" });
-    expect(decodeJwtPayload(body.access_token)).not.toHaveProperty("idp");
+    expect(decodeJwtPayload(body.access_token)).toMatchObject({ sub: "u1", idp: "lineworks" });
   });
 
   it("許可していない origin・Origin 無しは 403 で、CORS ヘッダも付けない", async () => {

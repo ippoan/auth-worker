@@ -486,6 +486,9 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (`GET /api/notify/lineworks-notice`)・グループ「着信の名前なし」への出し入れ (`PUT`)・LINE WORKS のメンバーの候補
  * (`GET /api/notify/lineworks-notice/candidates`) も運行管理者席の鍵に開ける (ユーザー決定 2026-12-20。席でもメンバーから選んで足せる)。
  * 見えるのは名前と LINE WORKS の user_id だけで、メール・電話番号は応答に無い (alc-notify-worker が載せない)。
+ * **ただし `?group=bug-report` (不具合の報告の宛先。システム管理者の画面だけで扱う) は席の鍵では 403**
+ * ({@link isBugReportNoticeGroup}。Refs ippoan/alc-app#1182)。`group` が 1 つでも bug-report (大文字小文字を
+ * 無視) なら拒む — 重ねた `group` や大文字違いで alc-notify-worker の解釈とずれても席から届かない。
  */
 const UUID_SEGMENT = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
@@ -797,6 +800,17 @@ async function isVeinAuthLogTenant(env: Env, tenantId: string): Promise<boolean>
   return list !== null && list.some((id) => id.toLowerCase() === t);
 }
 
+/**
+ * lineworks-notice の口への要求が「不具合報告」グループ宛てか (上の TENKO_MANAGER_ROUTES の doc)。
+ * `searchParams` が URL エンコードを戻した値で比べる。前後の空白と大文字小文字は無視する。
+ */
+function isBugReportNoticeGroup(backendPath: string, url: URL): boolean {
+  return (
+    backendPath.startsWith("/api/notify/lineworks-notice") &&
+    url.searchParams.getAll("group").some((g) => g.trim().toLowerCase() === "bug-report")
+  );
+}
+
 function jsonError(status: number, error: string): Response {
   return new Response(JSON.stringify({ error }), {
     status,
@@ -841,6 +855,8 @@ export async function handleDeviceDataProxy(request: Request, env: Env): Promise
     const allowed = ROLE_PATH_ALLOWLIST[role];
     if (!allowed || !allowed.has(backendPath)) return jsonError(403, "forbidden");
   }
+  // 不具合報告の宛先は端末の鍵 (運行管理者席を含む) から読ませない・書かせない (システム管理者の画面だけ)。
+  if (isBugReportNoticeGroup(backendPath, url)) return jsonError(403, "forbidden");
 
   // ── ②' 認証ログ (Refs ippoan/alc-app-s3#352): KV の一覧に載ったテナントだけ。上の許可表を通った後でだけ来る。
   if (request.method === "GET" && backendPath === "/api/vein/auth-log/enabled") {

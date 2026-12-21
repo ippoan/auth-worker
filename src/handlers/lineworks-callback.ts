@@ -115,6 +115,8 @@ export async function handleLineworksCallback(request: Request, env: Env): Promi
     },
     jwtSecret,
     user.slug,
+    undefined,
+    "lineworks",
   );
   const refresh = await createRefreshToken();
   await saveRefreshToken(env, {

@@ -27,8 +27,9 @@ export function isDeveloperEmail(email: string): boolean {
  *
  * fail-closed: `tokenKind` が空 (dev ログイン・device-key の token ではない) かつ
  * `idp` が `"google"` (Google の callback が発行した token) かつ email が開発者、の
- * 3 つが揃ったときだけ true。`idp` の無い token (LINE / LINE WORKS のログイン、
- * claim を足す前に発行された cookie) は false。
+ * 3 つが揃ったときだけ true。`idp` が `"lineworks"` (LINE WORKS のログイン) や、`idp` の無い
+ * token (LINE のログイン、claim を足す前に発行された cookie) は false。`idp` は厳密比較のまま
+ * (大文字違いも false。lib/access-token.ts の冒頭 doc)。
  */
 export function isDeveloperGoogleSession(session: {
   email: string;

@@ -184,6 +184,30 @@ describe("POST /auth/introspect — token validation", () => {
     expect("token_kind" in body).toBe(false);
   });
 
+  it("includes idp when present on the payload (google / lineworks。Refs ippoan/alc-app#1182)", async () => {
+    for (const idp of ["google", "lineworks"]) {
+      const token = await jwt({ tenant_id: PROD_TENANT, idp });
+      const res = await handleAuthIntrospect(
+        req({ auth: TEST_INTERNAL_SECRET, body: JSON.stringify({ token, origin: APP_ORIGIN }) }),
+        makeEnv(),
+      );
+      const body = (await res.json()) as { active: boolean; idp?: string };
+      expect(body.active).toBe(true);
+      expect(body.idp).toBe(idp);
+    }
+  });
+
+  it("omits idp when absent on the payload (LINE・dev ログイン等、既存 consumer への非破壊)", async () => {
+    const token = await jwt({ tenant_id: PROD_TENANT });
+    const res = await handleAuthIntrospect(
+      req({ auth: TEST_INTERNAL_SECRET, body: JSON.stringify({ token, origin: APP_ORIGIN }) }),
+      makeEnv(),
+    );
+    const body = (await res.json()) as { active: boolean; idp?: string };
+    expect(body.active).toBe(true);
+    expect("idp" in body).toBe(false);
+  });
+
   it("reads tenant_id from the `org` claim as fallback", async () => {
     const token = await jwt({ org: PROD_TENANT });
     const res = await handleAuthIntrospect(

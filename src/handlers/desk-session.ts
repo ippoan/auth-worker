@@ -92,8 +92,8 @@ export async function handleDeskSessionToken(request: Request, env: Env): Promis
     secret,
     user.slug,
     undefined,
-    // `idp` はログインのときと同じく Google だけに載せる (lib/access-token.ts)
-    "google_sub" in session ? "google" : undefined,
+    // `idp` はログインのときと同じ値 (lib/access-token.ts)。元が Google なら google、LINE WORKS なら lineworks
+    "google_sub" in session ? "google" : "lineworks",
   );
   console.log(JSON.stringify({ event: "desk_session_token", tenantId: user.tenant_id }));
   return reply(origin, 200, {
