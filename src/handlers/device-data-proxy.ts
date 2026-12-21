@@ -554,6 +554,13 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 運行管理者の略称 (一覧と登録。Refs ippoan/alc-app#1196)
   { method: "GET", pattern: /^\/api\/tenko\/manager-short-names$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-short-names$/ },
+  // 運行管理者の勤務割 (勤務の型の一覧・登録・更新・削除と、日ごとの割り当て。Refs ippoan/alc-app#1196)
+  { method: "GET", pattern: /^\/api\/tenko\/manager-shifts$/ },
+  { method: "POST", pattern: /^\/api\/tenko\/manager-shifts$/ },
+  { method: "PUT", pattern: new RegExp(`^/api/tenko/manager-shifts/${UUID_SEGMENT}$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/tenko/manager-shifts/${UUID_SEGMENT}$`) },
+  { method: "GET", pattern: /^\/api\/tenko\/manager-roster$/ },
+  { method: "PUT", pattern: /^\/api\/tenko\/manager-roster$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },
   // 運行管理者の点呼の一覧 (alc-app の `TenkoSessionMonitor.vue`) の取り消し・中断・再開・中断で終了 (上の doc)
