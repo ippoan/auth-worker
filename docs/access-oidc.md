@@ -164,3 +164,15 @@ Wave 全体が止まるので、順序を必ず守ること:
 
 このため binding 宣言は本体コードとは別 PR に分けてある。binding が無い間、
 `/oidc/*` は 503 を返すだけで既存経路には影響しない。
+
+## PWA 用 client (`device_browser`、ohishi-exp/ohishi-pwa)
+
+Chrome 拡張で端末認証したブラウザを、**ログイン無しで** Access の後ろの PWA に通すための client。
+
+- client は別 secret `ACCESS_OIDC_CLIENTS_PWA` (本番のみ) に置き、`resolveAllOidcClients()` が既存に足す。
+  既存 secret の値には触らない。PWA 用が壊れていても既存 client は動く。client_id が重なれば既存が勝つ
+- `device_browser: true` の client だけ、`/oidc/authorize` は拡張が付ける `X-Ohishi-Device`
+  (role `device-browser`、失効も確認) から identity を出す。sub = `device-browser:<device_id>`、
+  email = `<device_id>@browser.devices.ippoan.org`、role = `device-browser`
+- **Access ではこの client のログイン方法を PWA の app だけに付ける。** 既存の `cf-access` client で
+  端末トークンを受けると、同じ IdP を使う他の app (dtako-logs 等。policy は everyone) に拡張だけの端末が入れてしまう

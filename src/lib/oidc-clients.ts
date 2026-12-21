@@ -31,6 +31,14 @@ export interface OidcClient {
   redirect_uris: string[];
   /** 運用上の識別名 (ログ・監査用)。認証には使わない。 */
   name?: string;
+  /**
+   * true のとき、`/oidc/authorize` は Chrome 拡張の端末トークン (`X-Ohishi-Device`、role
+   * `device-browser`) でも identity を出す (ohishi-exp/ohishi-pwa)。**この client を使う Access の
+   * ログイン方法は PWA の Access app だけに付ける** — 既存の client で端末トークンを受けると、
+   * 同じ IdP を使う他の Access app (dtako-logs 等) にも拡張だけの端末が入れてしまうため、
+   * client を分けてここで閉じる。既定 (省略) は false。
+   */
+  device_browser?: boolean;
 }
 
 function isOidcClient(value: unknown): value is OidcClient {
@@ -39,6 +47,7 @@ function isOidcClient(value: unknown): value is OidcClient {
   if (typeof c.client_id !== "string" || c.client_id === "") return false;
   if (typeof c.client_secret !== "string" || c.client_secret === "") return false;
   if (!Array.isArray(c.redirect_uris) || c.redirect_uris.length === 0) return false;
+  if (c.device_browser !== undefined && typeof c.device_browser !== "boolean") return false;
   return c.redirect_uris.every((u) => typeof u === "string" && u !== "");
 }
 
@@ -71,6 +80,31 @@ export async function resolveOidcClients(
   const raw = await resolveSecret(binding);
   if (!raw) return null;
   return parseOidcClients(raw);
+}
+
+/**
+ * 既存の `ACCESS_OIDC_CLIENTS` に、PWA 用 (`ACCESS_OIDC_CLIENTS_PWA`、ohishi-exp/ohishi-pwa) を足した一覧。
+ *
+ * PWA 用を別 secret にしたのは、既存 secret の値を読み書きせずに client を 1 件足すため。
+ * - 既存が読めない / 壊れている → `null` (今までどおり surface ごと 503)
+ * - PWA 用の binding が無い → 既存だけ (PWA 用が未作成でも既存 client は影響を受けない)
+ * - PWA 用が壊れている → 既存だけ + ログ (PWA 用の設定ミスで既存の Access app を止めない)
+ * - client_id が重なったら既存を優先 (PWA 用で既存 client を上書きできない)
+ */
+export async function resolveAllOidcClients(env: {
+  ACCESS_OIDC_CLIENTS?: SecretBinding;
+  ACCESS_OIDC_CLIENTS_PWA?: SecretBinding;
+}): Promise<OidcClient[] | null> {
+  const base = await resolveOidcClients(env.ACCESS_OIDC_CLIENTS);
+  if (!base) return null;
+  if (!env.ACCESS_OIDC_CLIENTS_PWA) return base;
+  const extra = await resolveOidcClients(env.ACCESS_OIDC_CLIENTS_PWA);
+  if (!extra) {
+    console.error(JSON.stringify({ event: "oidc_clients_pwa_unusable" }));
+    return base;
+  }
+  const ids = new Set(base.map((c) => c.client_id));
+  return [...base, ...extra.filter((c) => !ids.has(c.client_id))];
 }
 
 /** client_id で引く。未登録は `null`。 */

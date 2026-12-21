@@ -11,6 +11,9 @@ account_id = "24b45709d060d957340180e995f0d373"
 # version ごとの preview URL (<hash>-auth-worker.<subdomain>.workers.dev) を有効化。
 # release-wave の no-traffic stage で upload した version へ、その専用 URL から
 # 移動して検証できる。production traffic は custom route のままで workers_dev とは独立。
+# 本番の workers.dev は閉じる (2026-12-20 に API で無効化済み。明示しないと次の deploy で戻る、ci-workflows#208)。
+# staging は [env.staging] で true を明示 (CI の secret fingerprint 検査が使う)
+workers_dev = false
 preview_urls = true
 
 [vars]
@@ -369,6 +372,14 @@ secret_name = "ACCESS_OIDC_SIGNING_KEY"
 binding = "ACCESS_OIDC_CLIENTS"
 store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
 secret_name = "ACCESS_OIDC_CLIENTS"
+
+# PWA 用の OIDC client (ohishi-exp/ohishi-pwa、`device_browser: true`)。既存の ACCESS_OIDC_CLIENTS に
+# 触らずに 1 件足すための別 entry。Access ではこの client のログイン方法を ohishi-pwa の app だけに付ける。
+# 本番だけ (staging は宣言しない = 既存 client だけで動く)。lib/oidc-clients.ts の resolveAllOidcClients
+[[secrets_store_secrets]]
+binding = "ACCESS_OIDC_CLIENTS_PWA"
+store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
+secret_name = "ACCESS_OIDC_CLIENTS_PWA"
 
 # 2026-05-25 (Refs #204): `.dev.vars` 由来の prod secret 一式を Workers secret
 # (`wrangler secret put`) から CF Secrets Store binding に移行。secret-verify-gcp.yml

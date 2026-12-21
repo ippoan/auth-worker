@@ -455,6 +455,8 @@ export interface Env {
    *  長期間動かす種類の client なので動的登録の利点が無い。未 bind なら
    *  `/oidc/authorize` `/oidc/token` が 503 になるだけ。 */
   ACCESS_OIDC_CLIENTS?: SecretBinding;
+  /** PWA 用の OIDC client (ohishi-exp/ohishi-pwa)。`resolveAllOidcClients()` 経由でのみ読む。 */
+  ACCESS_OIDC_CLIENTS_PWA?: SecretBinding;
   /** Cloudflare Access の team domain (`<team>.cloudflareaccess.com`)。
    *  `/logout` が cookie を捨てたあと Access のログアウトへ chain するためだけに
    *  使う (Refs #477)。**未設定なら chain せず従来どおりの遷移**になるので、

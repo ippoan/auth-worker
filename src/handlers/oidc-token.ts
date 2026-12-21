@@ -25,7 +25,7 @@ import {
 } from "../lib/oidc-authcode";
 import {
   findOidcClient,
-  resolveOidcClients,
+  resolveAllOidcClients,
   verifyClientSecret,
   type OidcClient,
 } from "../lib/oidc-clients";
@@ -71,7 +71,7 @@ export async function handleOidcToken(request: Request, env: Env): Promise<Respo
   if (!env.MCP_OAUTH_KV) {
     return tokenError("server_error", "oidc surface not configured", 503);
   }
-  const clients = await resolveOidcClients(env.ACCESS_OIDC_CLIENTS);
+  const clients = await resolveAllOidcClients(env);
   if (!clients) {
     return tokenError("server_error", "oidc clients not configured", 503);
   }
