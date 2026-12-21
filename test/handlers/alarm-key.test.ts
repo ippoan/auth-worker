@@ -4,6 +4,7 @@ import {
   handleAlarmKeyList,
   handleAlarmKeyRevoke,
   handleAlarmKeyRename,
+  handleAlarmKeyPrinter,
 } from "../../src/handlers/alarm-key";
 import { DEVELOPER_EMAILS } from "../../src/lib/developer";
 import { createMockKV, type MockKV } from "../helpers/mock-env";
@@ -1054,5 +1055,112 @@ describe("handleAlarmKeyRename (Refs ippoan/alc-app-s3#352)", () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "dev_token_write_forbidden" });
     expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).label).toBe("seat-1");
+  });
+});
+
+describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
+  async function register(env: Env, seed: number, headers: Record<string, string>) {
+    const res = await handleAlarmKeyRegister(
+      postJson("/device/setup/alarm-key", { pubkey: fakePubkey(seed), label: `kiosk-${seed}`, usage: "kiosk" }, headers),
+      env,
+    );
+    return ((await res.json()) as { fingerprint: string }).fingerprint;
+  }
+  const setPrinter = (body: unknown, headers: Record<string, string>) =>
+    postJson("/device/setup/alarm-keys/printer", body, headers);
+
+  it("正規形で保存し、一覧に出る。null で消す。他の欄は変えない", async () => {
+    const { env, kv } = makeEnvWithKv();
+    const headers = await withOpCookieAndOrigin();
+    const fingerprint = await register(env, 80, headers);
+    const before = JSON.parse(kv._data[`alarmkey:${fingerprint}`]!);
+
+    const listPrinter = async () => {
+      const list = await handleAlarmKeyList(getReq("/device/setup/alarm-keys", headers), env);
+      const keys = ((await list.json()) as { keys: Array<{ fingerprint: string; printer: string | null }> }).keys;
+      return keys.find((k) => k.fingerprint === fingerprint)?.printer;
+    };
+    expect(await listPrinter()).toBeNull();
+
+    const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "192.168.1.20" }, headers), env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "192.168.1.20:631" });
+    expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!)).toEqual({ ...before, printer: "192.168.1.20:631" });
+    expect(await listPrinter()).toBe("192.168.1.20:631");
+
+    const cleared = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: null }, headers), env);
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ ok: true, fingerprint, printer: null });
+    expect(await listPrinter()).toBeNull();
+  });
+
+  it.each([
+    ["プライベートの外", "192.0.2.10"],
+    ["port が 631 でない", "192.168.1.20:9100"],
+    ["ホスト名", "printer.local"],
+    ["空", ""],
+    ["printer 無し", undefined],
+    ["文字列でない", 123],
+  ])("%s → 400 invalid_printer で書かない", async (_n, printer) => {
+    const { env, kv } = makeEnvWithKv();
+    const headers = await withOpCookieAndOrigin();
+    const fingerprint = await register(env, 81, headers);
+    const before = kv._data[`alarmkey:${fingerprint}`];
+    const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer }, headers), env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_printer" });
+    expect(kv._data[`alarmkey:${fingerprint}`]).toBe(before);
+  });
+
+  it("fingerprint 無し → 400", async () => {
+    const env = makeEnv();
+    const res = await handleAlarmKeyPrinter(setPrinter({ printer: "10.0.0.5" }, await withOpCookieAndOrigin()), env);
+    expect(res.status).toBe(400);
+  });
+
+  it("★ 他 tenant の鍵には設定できない (無い鍵と同じ 404、書かない)", async () => {
+    const { env, kv } = makeEnvWithKv();
+    const fingerprint = await register(env, 82, await withOpCookieAndOrigin({ tenant_id: "tenant-2" }));
+    const before = kv._data[`alarmkey:${fingerprint}`];
+    const headers = await withOpCookieAndOrigin();
+    const other = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5" }, headers), env);
+    const missing = await handleAlarmKeyPrinter(
+      setPrinter({ fingerprint: "0000000000000000", printer: "10.0.0.5" }, headers),
+      env,
+    );
+    expect(other.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await other.text()).toBe(await missing.text());
+    expect(kv._data[`alarmkey:${fingerprint}`]).toBe(before);
+  });
+
+  it("失効済みの鍵 → 409 revoked", async () => {
+    const env = makeEnv();
+    const headers = await withOpCookieAndOrigin();
+    const fingerprint = await register(env, 83, headers);
+    await handleAlarmKeyRevoke(postJson("/device/setup/alarm-key/revoke", { fingerprint }, headers), env);
+    const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5" }, headers), env);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "revoked" });
+  });
+
+  it("401 (cookie 無し) / 403 bad_origin", async () => {
+    const env = makeEnv();
+    const body = { fingerprint: "0000000000000000", printer: "10.0.0.5" };
+    expect((await handleAlarmKeyPrinter(setPrinter(body, originHeaders), env)).status).toBe(401);
+    const bad = await handleAlarmKeyPrinter(setPrinter(body, await opCookie()), env);
+    expect(bad.status).toBe(403);
+    expect(await bad.json()).toEqual({ error: "bad_origin" });
+  });
+
+  it.each(["dev", "device-key"])("token_kind=%s → 403 で書き換えない", async (tokenKind) => {
+    const { env, kv } = makeEnvWithKv();
+    const fingerprint = await register(env, 84, await withOpCookieAndOrigin());
+    const headers = { ...(await opCookie({ token_kind: tokenKind })), ...originHeaders };
+    const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5" }, headers), env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "dev_token_write_forbidden" });
+    expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer).toBeUndefined();
   });
 });

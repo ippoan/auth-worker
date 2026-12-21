@@ -598,3 +598,46 @@ describe("InternalEntrypoint.notifyWorkflowRun / notifyReleasePending", () => {
     expect(await rpc().notifyReleasePending({})).toEqual({ delivered: false, reason: "invalid_notice" });
   });
 });
+
+describe("InternalEntrypoint#forwardAlcTenantData → 日報・ETC利用明細書の PDF の保存 (Refs ippoan/alc-app#1191)", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  function okBinding() {
+    return { fetch: vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })) };
+  }
+
+  it("POST /api/dtako/print-docs は ALC_DTAKO へ body ごと渡す (X-Tenant-ID は呼び手の値のまま)", async () => {
+    const fetchMock = mockFetch();
+    const binding = okBinding();
+    const body = JSON.stringify({ unko_no: "1", kind: "daily", pdf_base64: "JVBERi0=" });
+    const out = await rpc({ ALC_DTAKO: binding as unknown as Fetcher }).forwardAlcTenantData({
+      tenantId: TENANT,
+      path: "/api/dtako/print-docs",
+      method: "POST",
+      body,
+      contentType: "application/json",
+    });
+    expect(out.status).toBe(204);
+    const [url, init] = binding.fetch.mock.calls[0]!;
+    expect(url).toBe("https://alc-dtako/api/dtako/print-docs");
+    expect(init!.method).toBe("POST");
+    expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ POST 以外は binding に届かず 404、画面向けの GET の口は RPC から届かない (403)", async () => {
+    const fetchMock = mockFetch();
+    const binding = okBinding();
+    const ep = rpc({ ALC_DTAKO: binding as unknown as Fetcher });
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const out = await ep.forwardAlcTenantData({ tenantId: TENANT, path: "/api/dtako/print-docs", method });
+      expect(out.status, method).toBe(404);
+    }
+    for (const path of ["/api/dtako/print-docs/recent", "/api/dtako/print-docs/1/daily"]) {
+      const out = await ep.forwardAlcTenantData({ tenantId: TENANT, path, method: "GET" });
+      expect(out.status, path).toBe(403);
+    }
+    expect(binding.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

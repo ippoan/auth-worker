@@ -15,6 +15,8 @@
  *   POST /device/setup/alarm-key/revoke  — {fingerprint} → 失効 (削除しない)
  *   POST /device/setup/alarm-key/rename  — {fingerprint, label} → label だけを書き換える
  *                                          (Refs ippoan/alc-app-s3#352)
+ *   POST /device/setup/alarm-keys/printer — {fingerprint, printer} → その端末のプリンターの宛先を
+ *                                          書き換える (null で消す。Refs ippoan/alc-app#1191)
  *
  * 鍵は登録時に用途 (`usage`) を 1 つだけ持つ。`kiosk` は `/device/alarm-token`
  * (CoreS3 の運行者端末)、`tenko-manager` は同じく `/device/alarm-token`
@@ -38,6 +40,7 @@
 
 import { listDeskSeats } from "../lib/desk-session";
 import type { Env } from "../index";
+import { normalizePrinterAddr } from "../lib/printer-addr";
 import { adminRequest, explicitDevDevice, isReadOnlyToken, logDevDeviceSet } from "./device-setup";
 
 function jsonNoStore(body: unknown, status = 200): Response {
@@ -75,6 +78,11 @@ export interface AlarmKeyRecord {
   revoked_at?: number;
   /** 開発用の鍵。この鍵で書いた記録は本番の記録簿に出ない。登録時に決まり、後から書き換える口は無い。 */
   dev_device?: boolean;
+  /**
+   * この端末から印刷するプリンターの宛先 (正規形 `a.b.c.d:631`。`lib/printer-addr.ts`)。未設定・null = 無し。
+   * 端末は `GET /device-data-proxy/api/device/printer` で自分の値だけを読む (Refs ippoan/alc-app#1191)。
+   */
+  printer?: string | null;
 }
 
 const RECORD_PREFIX = "alarmkey:";
@@ -279,6 +287,7 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
     created_at: record.created_at,
     ...(record.revoked_at !== undefined ? { revoked_at: record.revoked_at } : {}),
     dev_device: record.dev_device === true,
+    printer: record.printer ?? null,
   }));
   // desk_seats = ログインを保っている PC (鍵ではない。alc-app の「テスト着信」の宛先)
   return jsonNoStore({ keys, desk_seats: await listDeskSeats(env, pre.session.tenantId) });
@@ -393,4 +402,37 @@ export async function renameAlarmKeyLabel(
     await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
   }
   return { ok: true };
+}
+
+/**
+ * POST /device/setup/alarm-keys/printer — {fingerprint, printer} でその端末のプリンターの宛先を書き換える
+ * (Refs ippoan/alc-app#1191)。`printer: null` で消す。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
+ * record の tenant = session の tenant)。
+ *
+ * - 宛先が規則 (`lib/printer-addr.ts`) に合わない → 400 `invalid_printer` (保存は正規形 `a.b.c.d:631`)
+ * - record が無い場合と他 tenant の record の場合は同じ 404 (存在を漏らさない)
+ * - 失効済みの鍵は 409 `revoked`
+ */
+export async function handleAlarmKeyPrinter(request: Request, env: Env): Promise<Response> {
+  const pre = await adminRequest(request, env);
+  if (pre instanceof Response) return pre;
+  // 書き換え系なので dev/device-key token は弾く。
+  if (isReadOnlyToken(pre.session)) return jsonNoStore({ error: "dev_token_write_forbidden" }, 403);
+
+  const body = await readJsonBody(request);
+  const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint : "";
+  if (!fingerprint) return jsonNoStore({ error: "fingerprint が必要です" }, 400);
+  let printer: string | null = null;
+  if (body.printer !== null) {
+    printer = normalizePrinterAddr(body.printer);
+    if (printer === null) return jsonNoStore({ error: "invalid_printer" }, 400);
+  }
+
+  const record = await getAlarmKeyRecord(env, fingerprint);
+  if (!record || record.tenant_id !== pre.session.tenantId) return jsonNoStore({ error: "not_found" }, 404);
+  if (record.revoked_at !== undefined) return jsonNoStore({ error: "revoked" }, 409);
+
+  record.printer = printer;
+  await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
+  return jsonNoStore({ ok: true, fingerprint, printer });
 }

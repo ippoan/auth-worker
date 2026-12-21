@@ -313,7 +313,7 @@ describe("KintaiAlcEntrypoint (ohishi-exp/rust-ichibanboshi#322)", () => {
     expect(out).toEqual({ status: 400, body: "bad date", contentType: "text/plain" });
   });
 
-  it("★ InternalEntrypoint の FORWARDABLE_PATHS は 8 本のまま、events 本体を含まない", () => {
+  it("★ InternalEntrypoint の FORWARDABLE_PATHS は 9 本のまま、events 本体を含まない", () => {
     expect([...INTERNAL_ENTRYPOINT_FORWARDABLE_PATHS].sort()).toEqual(
       [
         "/api/scraper/history",
@@ -324,6 +324,7 @@ describe("KintaiAlcEntrypoint (ohishi-exp/rust-ichibanboshi#322)", () => {
         "/api/timecard/cards/delete-by-card",
         "/api/dtako-logs/current",
         "/api/car-inspections/current",
+        "/api/dtako/print-docs",
       ].sort(),
     );
     expect(INTERNAL_ENTRYPOINT_FORWARDABLE_PATHS.has("/api/dtako/events")).toBe(false);

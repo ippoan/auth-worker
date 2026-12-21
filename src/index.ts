@@ -133,6 +133,7 @@ import {
   handleAlarmKeyList,
   handleAlarmKeyRevoke,
   handleAlarmKeyRename,
+  handleAlarmKeyPrinter,
 } from "./handlers/alarm-key";
 import { handleDeviceAlarmNonce, handleDeviceAlarmToken } from "./handlers/device-alarm-token";
 import { handlePrintTestPdf } from "./handlers/print-test";
@@ -1151,6 +1152,9 @@ export default {
           // 鍵の label だけを書き換える (管理画面「端末のファーム」の改名、Refs ippoan/alc-app-s3#352)。
           case "/device/setup/alarm-key/rename":
             return await handleAlarmKeyRename(request, env);
+          // 端末のプリンターの宛先 (管理画面の端末の鍵の欄、Refs ippoan/alc-app#1191)。
+          case "/device/setup/alarm-keys/printer":
+            return await handleAlarmKeyPrinter(request, env);
           // 一歩庵点呼の認定申請の申請者を保存 (開発者専用)。POST。
           case "/maker/certification/applicant":
             return await handleMakerCertificationSave(request, env);

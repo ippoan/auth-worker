@@ -48,6 +48,7 @@ const GUARDED: Guarded[] = [
   json("POST", "/device/setup/alarm-key"),
   json("POST", "/device/setup/alarm-key/revoke"),
   json("POST", "/device/setup/alarm-key/rename"),
+  json("POST", "/device/setup/alarm-keys/printer"),
   json("POST", "/device/setup/ota"),
   json("POST", "/device/setup/serial-ota"),
   json("POST", "/device/setup/version"),
