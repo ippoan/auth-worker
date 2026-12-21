@@ -109,11 +109,11 @@ export type PrinterProtocol = "ipp" | "lpr";
 /** 受理する `protocol` の正本。 */
 export const PRINTER_PROTOCOLS: ReadonlyArray<PrinterProtocol> = ["ipp", "lpr"];
 
-function isPrinterSides(value: unknown): value is PrinterSides {
+export function isPrinterSides(value: unknown): value is PrinterSides {
   return typeof value === "string" && (PRINTER_SIDES as ReadonlyArray<string>).includes(value);
 }
 
-function isPrinterProtocol(value: unknown): value is PrinterProtocol {
+export function isPrinterProtocol(value: unknown): value is PrinterProtocol {
   return typeof value === "string" && (PRINTER_PROTOCOLS as ReadonlyArray<string>).includes(value);
 }
 

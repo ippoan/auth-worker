@@ -1048,6 +1048,13 @@ describe("Router (index.ts)", () => {
     expect(get.status).toBe(404);
   });
 
+  // プリンターの機種ごとの共有設定の内部の口 (Refs ippoan/alc-app#1191)。GET・POST とも handler に届き、認証無しで拒否。
+  it.each(["GET", "POST"])("%s /internal/printer-models は handler に届き認証無しで拒否", async (method) => {
+    const init: RequestInit = method === "POST" ? { method, body: "{}" } : { method };
+    const res = await worker.fetch(new Request("https://auth.test.example/internal/printer-models?tenant_id=t&model=m", init), env);
+    expect([401, 503]).toContain(res.status);
+  });
+
   // 鍵 1 本の名前を読む内部の口 (Refs ippoan/alc-app-s3#352)。GET は handler に届き、認証無しで拒否。
   it("GET /internal/alarm-keys/label は handler に届き認証無しで拒否", async () => {
     const res = await worker.fetch(new Request("https://auth.test.example/internal/alarm-keys/label?tenant_id=t&fingerprint=f"), env);

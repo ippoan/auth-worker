@@ -142,6 +142,12 @@ branches = true
 path = "src/handlers/alarm-key.ts"
 branches = true
 
+# Refs ippoan/alc-app#1191: プリンターの機種ごとの共有設定 (テナント内で共有)。キーの tenant と
+# 値の検査が緩むと、他テナントの設定の読み書きや不正な送り方の保存が通るので 100% を維持する。
+[[files]]
+path = "src/handlers/printer-models.ts"
+branches = true
+
 # Refs #551, ippoan/alc-app#353: 警告デバイスの署名で短命の端末 JWT
 # (device-kiosk 等) を返す口の nonce 発行・消費 / 署名検証。purpose の照合・nonce の
 # single-use・revoked 判定は分岐 1 つずつなので、未検証の分岐を残さない。

@@ -78,6 +78,7 @@ import {
   handleInternalDeviceLabelRename,
   handleInternalDeviceLabels,
 } from "./handlers/internal-device-labels";
+import { handleInternalPrinterModelGet, handleInternalPrinterModelPost } from "./handlers/printer-models";
 import { handleMcpJwtPickup } from "./handlers/mcp-jwt-pickup";
 import { handleMcpRelayConnect } from "./handlers/mcp-relay-connect";
 import { handleMcpRelayBridge, handleMcpRelaySse } from "./handlers/mcp-relay-bridge";
@@ -976,6 +977,9 @@ export default {
           // (管理者でない画面の版表示用、Refs ippoan/alc-app-s3#352)。
           case "/internal/alarm-keys/label":
             return await handleInternalAlarmKeyLabel(request, env);
+          // プリンターの機種ごとの共有設定を読む (shared-secret 認証、Refs ippoan/alc-app#1191)。
+          case "/internal/printer-models":
+            return await handleInternalPrinterModelGet(request, env);
           // 注: /device/setup/ota と /device/setup/version は **POST** なので
           // 下の POST 用 switch 側に置く (GET switch に入れると 404 になる)。
           // テスト用 PDF (公開 — デバイスは認証ヘッダを付けずに GET する)。
@@ -1145,6 +1149,9 @@ export default {
           // 管理画面「プリンター」の保存、Refs ippoan/alc-app#1191)。
           case "/internal/alarm-keys/printer":
             return await handleInternalAlarmKeyPrinter(request, env);
+          // プリンターの機種ごとの共有設定を書き換える (shared-secret 認証、Refs ippoan/alc-app#1191)。
+          case "/internal/printer-models":
+            return await handleInternalPrinterModelPost(request, env);
           // CoreS3 の USB provisioning: browser (cookie session) からの credential mint。
           case "/device/setup/pair":
             return await handleDeviceSetupPair(request, env);
