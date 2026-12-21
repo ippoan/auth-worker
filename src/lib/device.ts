@@ -218,6 +218,17 @@ export const DEVICE_ROLE_CAM_HOST = "device-cam-host";
  */
 export const DEVICE_ROLE_HUB_RECORD = "device-hub-record";
 
+/**
+ * Chrome 拡張を入れたブラウザ (プロファイル単位) 用 role (ohishi-exp/ohishi-pwa)。
+ * 拡張が `/device/pair/start` で pairing し、承認されたら credential を chrome.storage.local に保持する。
+ * 拡張はこの credential で `/device/token` を取り、PWA の Worker へのリクエストにだけ付ける。
+ *
+ * **device-data-proxy の表には入れない** — この role の JWT が通るのは PWA の Worker だけで、
+ * Worker は `BrowserDeviceEntrypoint.verify` (失効も毎回見る) で確かめる。pairing の扱い
+ * (短い有効期限・承認依頼の通知・連打の抑止) は `lib/browser-device.ts`。
+ */
+export const DEVICE_ROLE_BROWSER = "device-browser";
+
 /** pairing / credential 発行で受理する device role の allowlist。 */
 export const DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE,
@@ -230,6 +241,7 @@ export const DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE_PRINT,
   DEVICE_ROLE_GATEWAY,
   DEVICE_ROLE_TIMECARD,
+  DEVICE_ROLE_BROWSER,
 ]);
 
 /** `/device/hub-token` を mint できる role (拠点デバイスの相互認証、Refs #406)。 */
