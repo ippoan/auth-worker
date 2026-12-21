@@ -15,7 +15,7 @@
  *   POST /device/setup/alarm-key/revoke  — {fingerprint} → 失効 (削除しない)
  *   POST /device/setup/alarm-key/rename  — {fingerprint, label} → label だけを書き換える
  *                                          (Refs ippoan/alc-app-s3#352)
- *   POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?, auto?} → その端末のプリンターの宛先
+ *   POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?, auto?, protocol?} → その端末のプリンターの宛先
  *                                          (null で消す)・片面・両面・用紙に合わせて縮小を書き換える
  *                                          (Refs ippoan/alc-app#1191)
  *
@@ -90,6 +90,11 @@ export interface AlarmKeyRecord {
   printer_fit?: boolean;
   /** 自動印刷 (画面の更新で新しく出た運行だけを印刷する)。管理画面で端末ごとに ON/OFF する。未設定 = `false`。 */
   printer_auto?: boolean;
+  /**
+   * そのプリンターへの送り方。`"ipp"` = IPP (`:631`)、`"lpr"` = LPR (同じ IP の 515。片面両面・縮小は送れずプリンターの既定)。
+   * Canon iR-ADV の PDF ダイレクトプリント向け。管理画面で端末ごとに設定する。未設定 = `"ipp"` (Refs ippoan/alc-app#1191)。
+   */
+  printer_protocol?: PrinterProtocol;
 }
 
 /** 印刷の片面・両面 (IPP の `sides` と同じ語彙。Refs ippoan/alc-app#1191)。 */
@@ -98,8 +103,18 @@ export type PrinterSides = "one-sided" | "two-sided-long-edge" | "two-sided-shor
 /** 受理する `sides` の正本。 */
 export const PRINTER_SIDES: ReadonlyArray<PrinterSides> = ["one-sided", "two-sided-long-edge", "two-sided-short-edge"];
 
+/** プリンターへの送り方 (Refs ippoan/alc-app#1191)。 */
+export type PrinterProtocol = "ipp" | "lpr";
+
+/** 受理する `protocol` の正本。 */
+export const PRINTER_PROTOCOLS: ReadonlyArray<PrinterProtocol> = ["ipp", "lpr"];
+
 function isPrinterSides(value: unknown): value is PrinterSides {
   return typeof value === "string" && (PRINTER_SIDES as ReadonlyArray<string>).includes(value);
+}
+
+function isPrinterProtocol(value: unknown): value is PrinterProtocol {
+  return typeof value === "string" && (PRINTER_PROTOCOLS as ReadonlyArray<string>).includes(value);
 }
 
 const RECORD_PREFIX = "alarmkey:";
@@ -308,6 +323,7 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
     printer_sides: record.printer_sides ?? "one-sided",
     printer_fit: record.printer_fit ?? true,
     printer_auto: record.printer_auto ?? false,
+    printer_protocol: record.printer_protocol ?? "ipp",
   }));
   // desk_seats = ログインを保っている PC (鍵ではない。alc-app の「テスト着信」の宛先)
   return jsonNoStore({ keys, desk_seats: await listDeskSeats(env, pre.session.tenantId) });
@@ -425,7 +441,7 @@ export async function renameAlarmKeyLabel(
 }
 
 /**
- * POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?, auto?} でその端末のプリンターの宛先を書き換える
+ * POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?, auto?, protocol?} でその端末のプリンターの宛先を書き換える
  * (Refs ippoan/alc-app#1191)。`printer: null` で消す。`sides` (片面・両面の長辺とじ・短辺とじ) と `fit`
  * (用紙に合わせて縮小) は任意で、省略すると今の値を変えない。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
  * record の tenant = session の tenant)。
@@ -434,6 +450,7 @@ export async function renameAlarmKeyLabel(
  * - `sides` が `PRINTER_SIDES` の 3 値でない (省略を除く) → 400 `invalid_sides`
  * - `fit` が boolean でない (省略を除く) → 400 `invalid_fit`
  * - `auto` (自動印刷) が boolean でない (省略を除く) → 400 `invalid_auto`。`auto` も省略すると今の値を変えない
+ * - `protocol` (送り方) が `"ipp"` / `"lpr"` でない (省略を除く) → 400 `invalid_protocol`。省略すると今の値を変えない
  * - record が無い場合と他 tenant の record の場合は同じ 404 (存在を漏らさない)
  * - 失効済みの鍵は 409 `revoked`
  */
@@ -446,22 +463,23 @@ export async function handleAlarmKeyPrinter(request: Request, env: Env): Promise
   const body = await readJsonBody(request);
   const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint : "";
   if (!fingerprint) return jsonNoStore({ error: "fingerprint が必要です" }, 400);
-  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, pre.session.tenantId, fingerprint, body.printer, body.sides, body.fit, body.auto));
+  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, pre.session.tenantId, fingerprint, body.printer, body.sides, body.fit, body.auto, body.protocol));
 }
 
 export type SetAlarmKeyPrinterResult =
-  | { ok: true; fingerprint: string; printer: string | null; sides: PrinterSides; fit: boolean; auto: boolean }
-  | { ok: false; reason: "invalid_printer" | "invalid_sides" | "invalid_fit" | "invalid_auto" | "not_found" | "revoked" };
+  | { ok: true; fingerprint: string; printer: string | null; sides: PrinterSides; fit: boolean; auto: boolean; protocol: PrinterProtocol }
+  | { ok: false; reason: "invalid_printer" | "invalid_sides" | "invalid_fit" | "invalid_auto" | "invalid_protocol" | "not_found" | "revoked" };
 
 /**
  * 鍵 `fingerprint` のプリンターの宛先・片面・両面・用紙に合わせて縮小を書き換える本体 (Refs ippoan/alc-app#1191)。cookie 版
  * (`handleAlarmKeyPrinter`) と server-to-server 版 (`POST /internal/alarm-keys/printer`) が共用する。
- * 入力 (`printer` / `sides` / `fit` / `auto`) は body の値をそのまま渡す。検査はここで行う。
+ * 入力 (`printer` / `sides` / `fit` / `auto` / `protocol`) は body の値をそのまま渡す。検査はここで行う。
  *
  * - `printer` が `null` → 消す。それ以外で規則に合わない → `invalid_printer` (保存は正規形 `a.b.c.d:631`)
  * - `sides` が 3 値でない (省略を除く) → `invalid_sides`。省略すると今の値を変えない
  * - `fit` が boolean でない (省略を除く) → `invalid_fit`。省略すると今の値を変えない (未設定は `true` 扱い)
  * - `auto` が boolean でない (省略を除く) → `invalid_auto`。省略すると今の値を変えない (未設定は `false` 扱い)
+ * - `protocol` が `"ipp"` / `"lpr"` でない (省略を除く) → `invalid_protocol`。省略すると今の値を変えない (未設定は `"ipp"` 扱い)
  * - record が無い / `tenantId` と違う → `not_found` (存在を漏らさない)
  * - 失効済み → `revoked`
  */
@@ -473,6 +491,7 @@ export async function setAlarmKeyPrinter(
   rawSides: unknown,
   rawFit: unknown,
   rawAuto: unknown,
+  rawProtocol: unknown,
 ): Promise<SetAlarmKeyPrinterResult> {
   let printer: string | null = null;
   if (rawPrinter !== null) {
@@ -482,6 +501,7 @@ export async function setAlarmKeyPrinter(
   if (rawSides !== undefined && !isPrinterSides(rawSides)) return { ok: false, reason: "invalid_sides" };
   if (rawFit !== undefined && typeof rawFit !== "boolean") return { ok: false, reason: "invalid_fit" };
   if (rawAuto !== undefined && typeof rawAuto !== "boolean") return { ok: false, reason: "invalid_auto" };
+  if (rawProtocol !== undefined && !isPrinterProtocol(rawProtocol)) return { ok: false, reason: "invalid_protocol" };
 
   const record = await getAlarmKeyRecord(env, fingerprint);
   if (!record || record.tenant_id !== tenantId) return { ok: false, reason: "not_found" };
@@ -491,17 +511,18 @@ export async function setAlarmKeyPrinter(
   if (rawSides !== undefined) record.printer_sides = rawSides;
   if (rawFit !== undefined) record.printer_fit = rawFit;
   if (rawAuto !== undefined) record.printer_auto = rawAuto;
+  if (rawProtocol !== undefined) record.printer_protocol = rawProtocol;
   await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
   return { ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided", fit: record.printer_fit ?? true,
-    auto: record.printer_auto ?? false,
+    auto: record.printer_auto ?? false, protocol: record.printer_protocol ?? "ipp",
   };
 }
 
-const PRINTER_ERROR_STATUS = { invalid_printer: 400, invalid_sides: 400, invalid_fit: 400, invalid_auto: 400, not_found: 404, revoked: 409 } as const;
+const PRINTER_ERROR_STATUS = { invalid_printer: 400, invalid_sides: 400, invalid_fit: 400, invalid_auto: 400, invalid_protocol: 400, not_found: 404, revoked: 409 } as const;
 
 /** `setAlarmKeyPrinter` の結果を両方の口に共通の応答にする。 */
 export function alarmKeyPrinterResponse(result: SetAlarmKeyPrinterResult): Response {
   if (!result.ok) return jsonNoStore({ error: result.reason }, PRINTER_ERROR_STATUS[result.reason]);
-  const { ok, fingerprint, printer, sides, fit, auto } = result;
-  return jsonNoStore({ ok, fingerprint, printer, sides, fit, auto });
+  const { ok, fingerprint, printer, sides, fit, auto, protocol } = result;
+  return jsonNoStore({ ok, fingerprint, printer, sides, fit, auto, protocol });
 }
