@@ -98,6 +98,7 @@ import {
   handleDevicePairApprove,
   handleDevicePairToken,
 } from "./handlers/device-pair";
+import { handleBrowserDevicesPage, handleBrowserDeviceRevoke } from "./handlers/browser-devices";
 import { handleDeviceClaimTicket } from "./handlers/device-claim-ticket";
 import {
   handleDeviceSetupPage,
@@ -187,6 +188,7 @@ export { GoogleGcpTokenEntrypoint } from "./google-gcp-token-entrypoint";
 // ippoan/rust-alc-api#680 (W6b-b): alc-devices-worker の kiosk 端末の再ペアリングが credential を発行する口 (`pairInternal`)。
 // 共有の秘密を持たない binding だけが呼べるよう別 class。
 export { DevicePairEntrypoint } from "./device-pair-entrypoint";
+export { BrowserDeviceEntrypoint } from "./browser-device-entrypoint";
 // ippoan/alc-vein-worker#53: alc-vein-worker の指静脈の日報が端末の名前 (label) を引く口 (`labelsInternal`)。
 // 共有の秘密を持たない binding (本番だけ) が呼ぶので別 class。返すのは id と label だけ。
 export { DeviceLabelsEntrypoint } from "./device-labels-entrypoint";
@@ -925,6 +927,9 @@ export default {
           // Phase 2.5 (ohishi-exp/smb-watch#1): headless pairing 承認ページ。
           case "/device/pair/approve":
             return await handleDevicePairApprovePage(request, env);
+          // ブラウザ端末 (Chrome 拡張) の一覧と失効 (ohishi-exp/ohishi-pwa)
+          case "/device/browsers":
+            return await handleBrowserDevicesPage(request, env);
           // CoreS3 の USB provisioning ページ (WebSerial、Refs #365)。
           case "/device/setup":
             return await handleDeviceSetupPage(request, env);
@@ -1191,6 +1196,8 @@ export default {
             return await handleDevicePairApprove(request, env);
           case "/device/pair/token":
             return await handleDevicePairToken(request, env);
+          case "/device/browsers/revoke":
+            return await handleBrowserDeviceRevoke(request, env);
           // Refs #519: CoreS3 (device-hub JWT) が端末登録の一回券を取る。券は上の
           // /device/pair/token でそのまま引き換えられる (= 管理者ログイン不要の端末登録)。
           case "/device/claim-ticket":

@@ -34,6 +34,8 @@ const GUARDED: Guarded[] = [
   { method: "GET", path: "/device/setup/vein", kind: "page", anonymous: 302 },
   { method: "GET", path: "/device/pair/approve", kind: "page", anonymous: 302 },
   { method: "POST", path: "/device/pair/approve", kind: "page", anonymous: 401 },
+  { method: "GET", path: "/device/browsers", kind: "page", anonymous: 302 },
+  { method: "POST", path: "/device/browsers/revoke", kind: "page", anonymous: 401 },
   { ...json("POST", "/device/pair"), bearer: true },
   { ...json("POST", "/device/revoke"), bearer: true },
   json("GET", "/device/setup/list"),

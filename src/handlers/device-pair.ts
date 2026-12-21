@@ -25,7 +25,13 @@ import {
   approvePairing,
   redeemPairing,
 } from "../lib/device-pair";
-import { normalizeDeviceRole } from "../lib/device";
+import { DEVICE_ROLE_BROWSER, normalizeDeviceRole } from "../lib/device";
+import {
+  BROWSER_PAIRING_TTL_SECONDS,
+  notifyBrowserPairing,
+  sanitizeBrowserLabel,
+  takeBrowserPairingSlot,
+} from "../lib/browser-device";
 import { isReadOnlyToken } from "./device-setup";
 
 function jsonNoStore(body: unknown, status = 200): Response {
@@ -68,22 +74,33 @@ function normalizeUserCode(raw: string): string {
 /** POST /device/pair/start — box が pairing を開始する (認証不要)。 */
 export async function handleDevicePairStart(request: Request, env: Env): Promise<Response> {
   const body = await readJsonBody(request);
-  const label = typeof body.label === "string" ? body.label : "";
+  const rawLabel = typeof body.label === "string" ? body.label : "";
   const role = typeof body.role === "string" ? body.role : "";
+  // ブラウザ端末 (Chrome 拡張) は有効期限を短くし、承認依頼を通知する (lib/browser-device.ts)。
+  const isBrowser = role === DEVICE_ROLE_BROWSER;
+  if (isBrowser && !(await takeBrowserPairingSlot(env, request.headers.get("CF-Connecting-IP")))) {
+    return jsonNoStore({ error: "slow_down" }, 429);
+  }
+  const label = isBrowser ? sanitizeBrowserLabel(rawLabel) : rawLabel;
 
   const now = Math.floor(Date.now() / 1000);
-  const p = await startPairing(env, label, now, role);
+  const p = isBrowser
+    ? await startPairing(env, label, now, role, BROWSER_PAIRING_TTL_SECONDS)
+    : await startPairing(env, label, now, role);
 
   const issuer = issuerOf(env);
   const verificationUri = `${issuer}/device/pair/approve`;
+  const verificationUriComplete = `${verificationUri}?user_code=${encodeURIComponent(p.user_code)}`;
+  const notified = isBrowser ? await notifyBrowserPairing(env, p.user_code, label, verificationUriComplete) : undefined;
   return jsonNoStore(
     {
       device_code: p.device_code,
       user_code: p.user_code,
       verification_uri: verificationUri,
-      verification_uri_complete: `${verificationUri}?user_code=${encodeURIComponent(p.user_code)}`,
+      verification_uri_complete: verificationUriComplete,
       expires_in: p.expires_in,
       interval: p.interval,
+      ...(notified === undefined ? {} : { notified }),
     },
     201,
   );
@@ -121,7 +138,11 @@ button{font-size:1rem;padding:.6rem 1.2rem;border-radius:.4rem;border:0;cursor:p
 <dt class="muted">権限</dt><dd><code>${escapeHtml(role)}</code></dd>
 <dt class="muted">承認者</dt><dd>${escapeHtml(email || "(unknown)")}</dd>
 </dl>
-<p class="muted">承認すると、このデバイスはあなたのテナントにアップロードできるようになります。
+<p class="muted">${
+    role === DEVICE_ROLE_BROWSER
+      ? "承認すると、このブラウザ (プロファイル) が社内画面 (PWA) を開けるようになります。"
+      : "承認すると、このデバイスはあなたのテナントにアップロードできるようになります。"
+  }
 端末に表示されているコードと上のコードが一致することを確認してください。</p>
 <form method="post" action="${escapeHtml(issuer)}/device/pair/approve">
 <input type="hidden" name="user_code" value="${escapeHtml(userCode)}">
