@@ -1290,6 +1290,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
     { method: "GET", path: "/api/tenko/office-short-names" },
     { method: "PUT", path: "/api/tenko/office-short-names" },
+    { method: "GET", path: "/api/tenko/manager-short-names" },
+    { method: "PUT", path: "/api/tenko/manager-short-names" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
