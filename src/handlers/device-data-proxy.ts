@@ -563,6 +563,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "PUT", pattern: new RegExp(`^/api/tenko/manager-shift-groups/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/manager-shift-groups/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: /^\/api\/tenko\/manager-roster$/ },
+  // 運行の一覧 (alc-dtako。クエリ date_from・date_to・page・per_page は pattern の外)。点呼簿 (Excel) が運行の時間帯で車両の行を決めるため (Refs ippoan/alc-app#1214)
+  { method: "GET", pattern: /^\/api\/operations$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-roster$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },

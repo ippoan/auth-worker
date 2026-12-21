@@ -102,7 +102,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * 1 件 `GET /api/dtako/print-docs/{unko_no}/{daily|etc}` (運行 NO は数字に固定) は画面用と端末用 (キオスクの鍵だけ) の GET だけ。
  * 画面向けの読み取りと分類の更新 (W5c-1、Refs ippoan/rust-alc-api#680) も `alc-dtako` へ回す。画面用の proxy だけ:
  * 乗務員・車両・セグメント (`/api/drivers`・`/api/vehicles`・`/api/work-times`、完全一致)、日別 (`/api/daily-hours/`、
- * 1 日ぶんのセグメントを含む prefix)、運行 (`/api/operations/`、一覧・カレンダー・1 件の取得と削除・CSV を含む prefix)、
+ * 1 日ぶんのセグメントを含む prefix)、運行 (`/api/operations/`、一覧・カレンダー・1 件の取得と削除・CSV を含む prefix。一覧 `/api/operations` だけは
+ * 完全一致の行を先に置き、端末用 (運行管理者席の鍵) にも GET で回す。Refs ippoan/alc-app#1214)、
  * 変更記録 (`/api/dtako/operation-changes`)、イベントの分類 (`/api/event-classifications/`、更新を含む prefix)、
  * 車両の現在地のログの読み取り 4 口 (`/api/dtako-logs/current`・`current/select`・`by-date`・`by-date-range`、完全一致。
  * `bulk` は上の行のまま)。`current` だけ RPC にも GET で開ける (dtako-scraper-relay の週 1 の車両点検メールが車両ごとの最終データ時刻を読む)。nuxt-dtako-admin・nuxt_dtako_logs・alc-app の管理画面が /alc-proxy 経由で呼ぶ。
@@ -220,6 +221,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/vehicles", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/work-times", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "prefix", path: "/api/daily-hours/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "device"], methods: { device: ["GET"] } },
+  // 運行の一覧だけは運行管理者席の鍵 (device) にも GET で回す (点呼簿 (Excel) が運行の時間帯で車両の行を決める。Refs ippoan/alc-app#1214)。
+  // 下の prefix 行より前に置く (先に当たった行で決まる)。browser は method を絞らない (prefix 行と同じ)。1 件・削除・CSV は device に開けない
+  { match: "exact", path: "/api/operations", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "device"], methods: { device: ["GET"] } },
   { match: "prefix", path: "/api/operations/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/dtako/operation-changes", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "prefix", path: "/api/event-classifications/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },

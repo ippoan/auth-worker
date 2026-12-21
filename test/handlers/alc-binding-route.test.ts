@@ -2911,8 +2911,11 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
     "/api/dtako-logs/by-date",
     "/api/dtako-logs/by-date-range",
   ];
-  /** 運行管理者席 (device-tenko-manager) の読み取り専用の画面が呼ぶ GET。端末用にも回す (device-data-proxy の TENKO_MANAGER_ROUTES が通すのは一覧の 2 本) */
-  const MANAGER_SEAT_READS = ["/api/drivers", "/api/daily-hours", `/api/daily-hours/${ID}/2026-10-01/segments`];
+  /**
+   * 運行管理者席 (device-tenko-manager) の読み取り専用の画面が呼ぶ GET。端末用にも回す (device-data-proxy の TENKO_MANAGER_ROUTES が
+   * 通すのは乗務員と日別の一覧の 2 本と、運行の一覧。運行の一覧は点呼簿 (Excel) が読む。Refs ippoan/alc-app#1214)
+   */
+  const MANAGER_SEAT_READS = ["/api/drivers", "/api/daily-hours", `/api/daily-hours/${ID}/2026-10-01/segments`, "/api/operations"];
 
   it("画面の口は画面用だけ、internal/operations は内部用だけ、scraper/history は画面用・RPC・端末用", () => {
     const { dtako, env } = setup();
@@ -3025,6 +3028,81 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
       ["https://alc-dtako/api/dtako-logs/by-date-range?start_date_time=2026-10-01&end_date_time=2026-10-02", "GET"],
     ]);
     expect(cloudRun).not.toHaveBeenCalled();
+  });
+
+  it("運行の一覧は画面用なら method を絞らず binding に回る (完全一致の行が prefix 行より先でも画面用は変わらない)", () => {
+    const { dtako, env } = setup();
+    const target = { fetcher: dtako, host: "alc-dtako" };
+    for (const method of ["GET", "POST", "PUT", "DELETE", "PATCH", undefined]) {
+      expect(resolveAlcBinding("/api/operations", env, "browser", method), String(method)).toEqual(target);
+    }
+  });
+
+  it("運行の 1 件・削除・カレンダー・CSV は端末用には回らない (一覧だけ。Refs ippoan/alc-app#1214)", () => {
+    const { env } = setup();
+    for (const path of [
+      "/api/operations/",
+      "/api/operations/calendar",
+      "/api/operations/2610010800000000001",
+      "/api/operations/2610010800000000001/csv/kudgivt",
+    ]) {
+      for (const method of ["GET", "POST", "DELETE"]) {
+        expect(resolveAlcBinding(path, env, "device", method), `${method} ${path}`).toBeNull();
+      }
+    }
+  });
+
+  describe("運行管理者席の鍵で運行の一覧を読む (device-data-proxy。Refs ippoan/alc-app#1214)", () => {
+    async function seatReq(path: string, method: string, role: string = DEVICE_ROLE_TENKO_MANAGER) {
+      const token = await signTestJwt({ sub: "device-seat-1", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+      return new Request(`https://auth.test.example/device-data-proxy${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        body: method === "GET" ? undefined : "{}",
+      });
+    }
+
+    it("席の鍵の GET /api/operations は ALC_DTAKO に届き、クエリが残る", async () => {
+      const { dtako, cloudRun, env } = setup();
+      const path = "/api/operations?date_from=2026-12-20&date_to=2026-12-21&page=1&per_page=200";
+      const res = await handleDeviceDataProxy(await seatReq(path, "GET"), env);
+      expect(await res.text()).toBe("from-binding");
+      expect(dtako.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = dtako.fetch.mock.calls[0]!;
+      expect(url).toBe(`https://alc-dtako${path}`);
+      expect(init!.method).toBe("GET");
+      expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
+
+    it("席の鍵の POST /api/operations と 1 件・削除・CSV は届かない (403)", async () => {
+      const { dtako, cloudRun, env } = setup();
+      for (const [method, path] of [
+        ["POST", "/api/operations"],
+        ["DELETE", "/api/operations"],
+        ["GET", "/api/operations/2610010800000000001"],
+        ["DELETE", "/api/operations/2610010800000000001"],
+        ["GET", "/api/operations/2610010800000000001/csv/kudgivt"],
+        ["GET", "/api/operations/calendar"],
+        ["GET", "/api/operations/"],
+      ] as const) {
+        const res = await handleDeviceDataProxy(await seatReq(path, method), env);
+        expect(res.status, `${method} ${path}`).toBe(403);
+      }
+      expect(dtako.fetch).not.toHaveBeenCalled();
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
+
+    it("キオスクの鍵では GET /api/operations は届かない (403)", async () => {
+      const { dtako, cloudRun, env } = setup();
+      const res = await handleDeviceDataProxy(
+        await seatReq("/api/operations?date_from=2026-12-20&date_to=2026-12-21&page=1&per_page=200", "GET", DEVICE_ROLE_KIOSK),
+        env,
+      );
+      expect(res.status).toBe(403);
+      expect(dtako.fetch).not.toHaveBeenCalled();
+      expect(cloudRun).not.toHaveBeenCalled();
+    });
   });
 
   it("alc-internal-proxy の internal/operations は binding に届き、token は作らない", async () => {
