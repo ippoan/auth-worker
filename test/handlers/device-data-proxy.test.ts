@@ -1294,6 +1294,13 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/tenko/office-short-names" },
     { method: "GET", path: "/api/tenko/manager-short-names" },
     { method: "PUT", path: "/api/tenko/manager-short-names" },
+    // 運行管理者の勤務割 (Refs ippoan/alc-app#1196)
+    { method: "GET", path: "/api/tenko/manager-shifts" },
+    { method: "POST", path: "/api/tenko/manager-shifts" },
+    { method: "PUT", path: `/api/tenko/manager-shifts/${MID}` },
+    { method: "DELETE", path: `/api/tenko/manager-shifts/${MID}` },
+    { method: "GET", path: "/api/tenko/manager-roster" },
+    { method: "PUT", path: "/api/tenko/manager-roster" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
@@ -1408,6 +1415,48 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       expect(res.status, `${method} ${path}`).toBe(403);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("運行管理者の鍵: 勤務割は表の method と UUID の {id} だけ (別 method・UUID でない id・余りの path は 403)", async () => {
+    const fetchMock = okFetch();
+    for (const [method, path] of [
+      ["PUT", "/api/tenko/manager-shifts"],
+      ["DELETE", "/api/tenko/manager-shifts"],
+      ["GET", `/api/tenko/manager-shifts/${MID}`],
+      ["POST", `/api/tenko/manager-shifts/${MID}`],
+      ["PUT", "/api/tenko/manager-shifts/x"],
+      ["DELETE", "/api/tenko/manager-shifts/not-a-uuid"],
+      ["PUT", `/api/tenko/manager-shifts/${MID}/x`],
+      ["PUT", `/api/tenko/manager-shifts/${MID}/`],
+      ["POST", "/api/tenko/manager-roster"],
+      ["DELETE", "/api/tenko/manager-roster"],
+      ["GET", "/api/tenko/manager-roster/x"],
+    ] as const) {
+      const res = await handleDeviceDataProxy(
+        req(`/device-data-proxy${path}`, {
+          method,
+          token: await managerToken(),
+          ...(method === "POST" || method === "PUT"
+            ? { headers: { "content-type": "application/json" }, body: JSON.stringify({}) }
+            : {}),
+        }),
+        env(),
+      );
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("運行管理者の鍵: GET /api/tenko/manager-roster は query 付きのまま転送される", async () => {
+    const fetchMock = okFetch();
+    const path = "/api/tenko/manager-roster?from=2026-12-01&to=2026-12-31";
+    const res = await handleDeviceDataProxy(
+      req(`/device-data-proxy${path}`, { method: "GET", token: await managerToken() }),
+      env(),
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(`https://alc-api.test.example${path}`);
   });
 
   it("運行管理者の鍵: UUID でない {id} (emp-1 / start 等) は 403、segment 過多も 403", async () => {
