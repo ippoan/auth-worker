@@ -16,7 +16,13 @@
  */
 import type { Env } from "../index";
 import { listDeviceRecordsByTenant, renameDeviceLabel } from "../lib/device";
-import { getAlarmKeyRecord, isValidLabel, renameAlarmKeyLabel } from "./alarm-key";
+import {
+  alarmKeyPrinterResponse,
+  getAlarmKeyRecord,
+  isValidLabel,
+  renameAlarmKeyLabel,
+  setAlarmKeyPrinter,
+} from "./alarm-key";
 import { jsonNoStore, rejectUnlessSharedSecret } from "./internal-hub-devices";
 
 export async function handleInternalDeviceLabels(request: Request, env: Env): Promise<Response> {
@@ -109,6 +115,29 @@ export async function handleInternalAlarmKeyRename(request: Request, env: Env): 
   const result = await renameAlarmKeyLabel(env, tenantId, fingerprint, label);
   if (!result.ok) return jsonNoStore({ error: result.reason }, result.reason === "not_found" ? 404 : 409);
   return jsonNoStore({ ok: true, fingerprint, label });
+}
+
+/**
+ * `POST /internal/alarm-keys/printer` — body `{ tenant_id, fingerprint, printer: string | null, sides? }`
+ *
+ * 端末の鍵のプリンターの宛先と片面・両面を書き換える server-to-server 専用 API (管理画面「プリンター」、
+ * Refs ippoan/alc-app#1191)。cookie 版 `/device/setup/alarm-keys/printer` は Origin 検査があり、
+ * サーバーからの転送では通らないため。`tenant_id` は呼び手が introspect で確かめた値。
+ * 認証は上と同じ shared secret。検査と保存の本体は cookie 版と同じ `setAlarmKeyPrinter`。
+ *
+ * 応答: 200 `{ ok, fingerprint, printer, sides }` / 400 (入力不足・`invalid_printer`・`invalid_sides`) /
+ * 404 `not_found` (無い・tenant 違い) / 409 `revoked`。
+ */
+export async function handleInternalAlarmKeyPrinter(request: Request, env: Env): Promise<Response> {
+  const rejected = await rejectUnlessSharedSecret(request, env);
+  if (rejected) return rejected;
+
+  const body = await readBody(request);
+  const tenantId = typeof body.tenant_id === "string" ? body.tenant_id : "";
+  const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint : "";
+  if (!tenantId) return jsonNoStore({ error: "tenant_id_required" }, 400);
+  if (!fingerprint) return jsonNoStore({ error: "fingerprint_required" }, 400);
+  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, tenantId, fingerprint, body.printer, body.sides));
 }
 
 /**

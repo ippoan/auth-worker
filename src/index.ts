@@ -73,6 +73,7 @@ import { handleAuthIntrospect } from "./handlers/auth-introspect";
 import { handleInternalHubDevices } from "./handlers/internal-hub-devices";
 import {
   handleInternalAlarmKeyLabel,
+  handleInternalAlarmKeyPrinter,
   handleInternalAlarmKeyRename,
   handleInternalDeviceLabelRename,
   handleInternalDeviceLabels,
@@ -1140,6 +1141,10 @@ export default {
           // 管理画面「端末のファーム」の改名、Refs ippoan/alc-app-s3#352)。
           case "/internal/alarm-keys/rename":
             return await handleInternalAlarmKeyRename(request, env);
+          // 端末の鍵のプリンターの宛先を書き換える (shared-secret 認証、server-to-server 専用。
+          // 管理画面「プリンター」の保存、Refs ippoan/alc-app#1191)。
+          case "/internal/alarm-keys/printer":
+            return await handleInternalAlarmKeyPrinter(request, env);
           // CoreS3 の USB provisioning: browser (cookie session) からの credential mint。
           case "/device/setup/pair":
             return await handleDeviceSetupPair(request, env);

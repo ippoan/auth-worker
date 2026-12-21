@@ -1038,6 +1038,8 @@ describe("Router (index.ts)", () => {
     ["/device/setup/alarm-key/rename", { Origin: "https://auth.test.example" }],
     ["/internal/device-labels/rename", {}],
     ["/internal/alarm-keys/rename", {}],
+    // プリンターの宛先の内部の口 (Refs ippoan/alc-app#1191)
+    ["/internal/alarm-keys/printer", {}],
   ] as Array<[string, Record<string, string>]>)("POST %s は handler に届き認証無しで拒否、GET は 404", async (path, headers) => {
     const url = `https://auth.test.example${path}`;
     const post = await worker.fetch(new Request(url, { method: "POST", headers, body: "{}" }), env);

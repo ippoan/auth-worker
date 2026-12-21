@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   handleInternalAlarmKeyLabel,
+  handleInternalAlarmKeyPrinter,
   handleInternalAlarmKeyRename,
   handleInternalDeviceLabelRename,
   handleInternalDeviceLabels,
@@ -423,6 +424,123 @@ describe("POST /internal/alarm-keys/rename (Refs ippoan/alc-app-s3#352)", () => 
     );
     expect(res.status).toBe(401);
     expect(labelOf(env, "aaaa000000000001")).toBe("seat-1");
+  });
+});
+
+describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
+  function post(body: unknown, auth: string | null = SECRET): Request {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (auth !== null) headers.Authorization = auth;
+    return new Request(`${ORIGIN}/internal/alarm-keys/printer`, {
+      method: "POST",
+      headers,
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  }
+  const kvData = (env: Env) => (env.AUTH_CONFIG as unknown as { _data: Record<string, string> })._data;
+  const FP = "aaaa000000000001";
+
+  /** 鍵の record を KV に直接置く (値はダミー)。 */
+  function putKey(env: Env, fp: string, tenant: string, revoked = false): void {
+    kvData(env)[`alarmkey:${fp}`] = JSON.stringify({
+      pubkey: `pk-${fp}`,
+      tenant_id: tenant,
+      label: "seat-1",
+      usage: "kiosk",
+      created_at: NOW,
+      ...(revoked ? { revoked_at: NOW } : {}),
+    });
+  }
+  const recordOf = (env: Env, fp: string) => JSON.parse(kvData(env)[`alarmkey:${fp}`]!) as Record<string, unknown>;
+
+  it("宛先を正規形で保存し、sides を書き、他の欄は変えない。sides 省略は今の値を保つ", async () => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a");
+    const before = recordOf(env, FP);
+    const res = await handleInternalAlarmKeyPrinter(
+      post({ tenant_id: "tenant-a", fingerprint: FP, printer: "192.168.1.20", sides: "two-sided-long-edge" }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual({
+      ok: true,
+      fingerprint: FP,
+      printer: "192.168.1.20:631",
+      sides: "two-sided-long-edge",
+    });
+    expect(recordOf(env, FP)).toEqual({ ...before, printer: "192.168.1.20:631", printer_sides: "two-sided-long-edge" });
+
+    const keep = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.6" }), env);
+    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "two-sided-long-edge" });
+  });
+
+  it("printer: null で消す。sides を一度も書いていなければ one-sided を返す", async () => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a");
+    const res = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: null }), env);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: null, sides: "one-sided" });
+    expect(recordOf(env, FP).printer).toBeNull();
+  });
+
+  it("無い鍵と他 tenant の鍵は同じ 404 で書き換えない", async () => {
+    const env = makeEnv();
+    putKey(env, "bbbb000000000001", "tenant-b");
+    const before = recordOf(env, "bbbb000000000001");
+    const other = await handleInternalAlarmKeyPrinter(
+      post({ tenant_id: "tenant-a", fingerprint: "bbbb000000000001", printer: "10.0.0.5" }),
+      env,
+    );
+    const missing = await handleInternalAlarmKeyPrinter(
+      post({ tenant_id: "tenant-a", fingerprint: "0000000000000000", printer: "10.0.0.5" }),
+      env,
+    );
+    expect(other.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await other.text()).toBe(await missing.text());
+    expect(recordOf(env, "bbbb000000000001")).toEqual(before);
+  });
+
+  it("失効済み → 409 revoked で書き換えない", async () => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a", true);
+    const res = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5" }), env);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "revoked" });
+    expect(recordOf(env, FP).printer).toBeUndefined();
+  });
+
+  it.each([
+    ["tenant_id 無し", { fingerprint: FP, printer: "10.0.0.5" }, "tenant_id_required"],
+    ["fingerprint 無し", { tenant_id: "tenant-a", printer: "10.0.0.5" }, "fingerprint_required"],
+    ["printer 無し", { tenant_id: "tenant-a", fingerprint: FP }, "invalid_printer"],
+    ["printer が規則外", { tenant_id: "tenant-a", fingerprint: FP, printer: "printer.example" }, "invalid_printer"],
+    ["sides が 3 値以外", { tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5", sides: "duplex" }, "invalid_sides"],
+    ["壊れた body", "{not json", "tenant_id_required"],
+  ])("%s → 400 で書き換えない", async (_n, body, error) => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a");
+    const before = recordOf(env, FP);
+    const res = await handleInternalAlarmKeyPrinter(post(body), env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(recordOf(env, FP)).toEqual(before);
+  });
+
+  it.each([
+    ["secret 無し", null],
+    ["secret 違い", "wrong-secret"],
+  ])("%s → 401 で書き換えない", async (_n, auth) => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a");
+    const before = recordOf(env, FP);
+    const res = await handleInternalAlarmKeyPrinter(
+      post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5" }, auth),
+      env,
+    );
+    expect(res.status).toBe(401);
+    expect(recordOf(env, FP)).toEqual(before);
   });
 });
 
