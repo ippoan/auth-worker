@@ -370,6 +370,14 @@ binding = "ACCESS_OIDC_CLIENTS"
 store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
 secret_name = "ACCESS_OIDC_CLIENTS"
 
+# PWA 用の OIDC client (ohishi-exp/ohishi-pwa、`device_browser: true`)。既存の ACCESS_OIDC_CLIENTS に
+# 触らずに 1 件足すための別 entry。Access ではこの client のログイン方法を ohishi-pwa の app だけに付ける。
+# 本番だけ (staging は宣言しない = 既存 client だけで動く)。lib/oidc-clients.ts の resolveAllOidcClients
+[[secrets_store_secrets]]
+binding = "ACCESS_OIDC_CLIENTS_PWA"
+store_id = "bd7bc91a3e5f4111add4acf6cb4b8733"
+secret_name = "ACCESS_OIDC_CLIENTS_PWA"
+
 # 2026-05-25 (Refs #204): `.dev.vars` 由来の prod secret 一式を Workers secret
 # (`wrangler secret put`) から CF Secrets Store binding に移行。secret-verify-gcp.yml
 # が secret_name を auto-extract → GCP backup を CI で検証してくれる効果も入る。

@@ -4,6 +4,7 @@ import {
   isRegisteredRedirectUri,
   parseOidcClients,
   resolveOidcClients,
+  resolveAllOidcClients,
   verifyClientSecret,
   type OidcClient,
 } from "../../src/lib/oidc-clients";
@@ -120,5 +121,43 @@ describe("verifyClientSecret", () => {
     ["an empty string", ""],
   ])("rejects %s", (_label, presented) => {
     expect(verifyClientSecret(CLIENT, presented)).toBe(false);
+  });
+});
+
+describe("resolveAllOidcClients (PWA 用を別 secret で足す、ohishi-exp/ohishi-pwa)", () => {
+  const PWA = { ...CLIENT, client_id: "cf-access-pwa", device_browser: true };
+
+  it("PWA 用が無ければ既存だけ", async () => {
+    expect((await resolveAllOidcClients({ ACCESS_OIDC_CLIENTS: JSON.stringify([CLIENT]) }))!.map((c) => c.client_id)).toEqual([
+      "cf-access",
+    ]);
+  });
+
+  it("PWA 用を後ろに足す", async () => {
+    const all = await resolveAllOidcClients({
+      ACCESS_OIDC_CLIENTS: JSON.stringify([CLIENT]),
+      ACCESS_OIDC_CLIENTS_PWA: JSON.stringify([PWA]),
+    });
+    expect(all!.map((c) => c.client_id)).toEqual(["cf-access", "cf-access-pwa"]);
+  });
+
+  it("既存が無い・壊れていれば null (PWA 用だけでは動かさない)", async () => {
+    expect(await resolveAllOidcClients({ ACCESS_OIDC_CLIENTS_PWA: JSON.stringify([PWA]) })).toBeNull();
+    expect(await resolveAllOidcClients({ ACCESS_OIDC_CLIENTS: "{", ACCESS_OIDC_CLIENTS_PWA: JSON.stringify([PWA]) })).toBeNull();
+  });
+
+  it("PWA 用が壊れていても既存は動く", async () => {
+    const all = await resolveAllOidcClients({ ACCESS_OIDC_CLIENTS: JSON.stringify([CLIENT]), ACCESS_OIDC_CLIENTS_PWA: "{" });
+    expect(all!.map((c) => c.client_id)).toEqual(["cf-access"]);
+  });
+
+  it("client_id が重なったら既存を優先 (PWA 用で上書きできない)", async () => {
+    const all = await resolveAllOidcClients({
+      ACCESS_OIDC_CLIENTS: JSON.stringify([CLIENT]),
+      ACCESS_OIDC_CLIENTS_PWA: JSON.stringify([{ ...CLIENT, client_secret: "other", device_browser: true }]),
+    });
+    expect(all).toHaveLength(1);
+    expect(all![0]!.client_secret).toBe("s3cret");
+    expect(all![0]!.device_browser).toBeUndefined();
   });
 });

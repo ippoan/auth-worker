@@ -28,6 +28,11 @@ export const BROWSER_LABEL_MAX = 80;
 
 const IP_PREFIX = "devpair:browser-ip:";
 
+/** Chrome 拡張が付ける端末トークンのヘッダー (PWA の Worker と `/oidc/authorize` が読む)。 */
+export const BROWSER_DEVICE_HEADER = "X-Ohishi-Device";
+/** Access に渡す端末の identity の email のドメイン (実在の宛先ではない。Access のポリシーで絞る用)。 */
+export const BROWSER_DEVICE_EMAIL_DOMAIN = "browser.devices.ippoan.org";
+
 /** label を 1 行・上限文字数に整える。空なら既定名。 */
 export function sanitizeBrowserLabel(raw: string): string {
   // 制御文字を空白に (通知本文・承認画面が崩れないように)

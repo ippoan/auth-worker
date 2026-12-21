@@ -363,3 +363,86 @@ describe("GET /oidc/authorize — rejections", () => {
     expect(res.status).toBe(503);
   });
 });
+
+describe("GET /oidc/authorize — device_browser client (ohishi-exp/ohishi-pwa)", () => {
+  const DEVICE_CLIENTS = JSON.stringify([
+    { client_id: "cf-access", client_secret: "s3cret", redirect_uris: [REDIRECT_URI] },
+    { client_id: "cf-access-pwa", client_secret: "s3cret2", redirect_uris: [REDIRECT_URI], device_browser: true },
+  ]);
+
+  async function deviceToken(env: Env): Promise<{ id: string; token: string }> {
+    const { createDeviceCredential, mintDeviceJwt, DEVICE_ROLE_BROWSER } = await import("../../src/lib/device");
+    const now = Math.floor(Date.now() / 1000);
+    const cred = await createDeviceCredential(env, "tenant-9", "事務所PC [Windows]", now, DEVICE_ROLE_BROWSER);
+    return { id: cred.device_id, token: await mintDeviceJwt(env, cred.record, now) };
+  }
+
+  it("拡張の端末トークンだけで (ログイン無しで) code を出し、identity は端末", async () => {
+    const env = envWith({ ACCESS_OIDC_CLIENTS: DEVICE_CLIENTS });
+    const { id, token } = await deviceToken(env);
+    const res = await handleOidcAuthorize(
+      new Request(authorizeUrl({ client_id: "cf-access-pwa" }), { headers: { "X-Ohishi-Device": token } }),
+      env,
+    );
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("Location")!).searchParams.get("code")).toBeTruthy();
+    const { record } = storedCode(env);
+    expect(record.claims).toEqual({
+      sub: `device-browser:${id}`,
+      email: `${id}@browser.devices.ippoan.org`,
+      name: "事務所PC [Windows]",
+      tenant_id: "tenant-9",
+      role: "device-browser",
+    });
+  });
+
+  it("PWA 用 secret (ACCESS_OIDC_CLIENTS_PWA) に置いた client でも同じく通る", async () => {
+    const env = envWith({
+      ACCESS_OIDC_CLIENTS: CLIENTS,
+      ACCESS_OIDC_CLIENTS_PWA: JSON.stringify([
+        { client_id: "cf-access-pwa", client_secret: "s3cret2", redirect_uris: [REDIRECT_URI], device_browser: true },
+      ]),
+    } as Partial<Env>);
+    const { token } = await deviceToken(env);
+    const res = await handleOidcAuthorize(
+      new Request(authorizeUrl({ client_id: "cf-access-pwa" }), { headers: { "X-Ohishi-Device": token } }),
+      env,
+    );
+    expect(new URL(res.headers.get("Location")!).searchParams.get("code")).toBeTruthy();
+  });
+
+  it("既存の client では端末トークンを受けない (他の Access app に入れない)", async () => {
+    const env = envWith({ ACCESS_OIDC_CLIENTS: DEVICE_CLIENTS });
+    const { token } = await deviceToken(env);
+    const res = await handleOidcAuthorize(
+      new Request(authorizeUrl(), { headers: { "X-Ohishi-Device": token } }),
+      env,
+    );
+    expect(new URL(res.headers.get("Location")!).pathname).toBe("/login");
+  });
+
+  it("端末トークンが無効なら、セッションがあればそちらで、無ければ /login", async () => {
+    const env = envWith({ ACCESS_OIDC_CLIENTS: DEVICE_CLIENTS });
+    const bad = await handleOidcAuthorize(
+      new Request(authorizeUrl({ client_id: "cf-access-pwa" }), { headers: { "X-Ohishi-Device": "x.y.z" } }),
+      env,
+    );
+    expect(new URL(bad.headers.get("Location")!).pathname).toBe("/login");
+    const withSession = await handleOidcAuthorize(
+      await requestWithSession(authorizeUrl({ client_id: "cf-access-pwa" })),
+      env,
+    );
+    expect(new URL(withSession.headers.get("Location")!).searchParams.get("code")).toBeTruthy();
+    expect(storedCode(env).record.claims.sub).toBe("user-1");
+  });
+
+  it("device_browser が boolean でない設定は client 全体を拒否 (fail-closed)", async () => {
+    const env = envWith({
+      ACCESS_OIDC_CLIENTS: JSON.stringify([
+        { client_id: "cf-access-pwa", client_secret: "s", redirect_uris: [REDIRECT_URI], device_browser: "yes" },
+      ]),
+    });
+    const res = await handleOidcAuthorize(new Request(authorizeUrl({ client_id: "cf-access-pwa" })), env);
+    expect(res.status).toBe(503);
+  });
+});

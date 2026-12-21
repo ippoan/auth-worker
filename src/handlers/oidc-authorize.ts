@@ -31,10 +31,16 @@ import {
 import {
   findOidcClient,
   isRegisteredRedirectUri,
-  resolveOidcClients,
+  resolveAllOidcClients,
 } from "../lib/oidc-clients";
 import { OIDC_SURFACE_PATH, oidcIssuer } from "../lib/oidc-surface";
 import { resolveSecret } from "../lib/secret";
+import {
+  BROWSER_DEVICE_EMAIL_DOMAIN,
+  BROWSER_DEVICE_HEADER,
+  verifyBrowserDeviceToken,
+} from "../lib/browser-device";
+import { DEVICE_ROLE_BROWSER } from "../lib/device";
 
 /**
  * redirect_uri に error を載せて返す (RFC 6749 §4.1.2.1)。`iss` も常に載せる
@@ -89,12 +95,32 @@ async function identityFromSession(
   return null;
 }
 
+/**
+ * Chrome 拡張の端末トークン (`X-Ohishi-Device`) から identity を出す。`device_browser` の client だけが呼ぶ。
+ * 失効も見る (`verifyBrowserDeviceToken`)。sub / email は端末ごとに固定 (人の email ではない)。
+ */
+async function identityFromBrowserDevice(
+  request: Request,
+  env: Env,
+): Promise<OidcIdentityClaims | null> {
+  const token = request.headers.get(BROWSER_DEVICE_HEADER) ?? "";
+  const device = await verifyBrowserDeviceToken(env, token);
+  if (!device) return null;
+  return {
+    sub: `${DEVICE_ROLE_BROWSER}:${device.device_id}`,
+    email: `${device.device_id}@${BROWSER_DEVICE_EMAIL_DOMAIN}`,
+    name: device.label,
+    tenant_id: device.tenant_id,
+    role: DEVICE_ROLE_BROWSER,
+  };
+}
+
 export async function handleOidcAuthorize(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const q = url.searchParams;
   const iss = oidcIssuer(env);
 
-  const clients = await resolveOidcClients(env.ACCESS_OIDC_CLIENTS);
+  const clients = await resolveAllOidcClients(env);
   if (!clients) {
     return errorResponse(503, "oidc clients not configured");
   }
@@ -134,7 +160,10 @@ export async function handleOidcAuthorize(request: Request, env: Env): Promise<R
   }
 
   // ── 既存セッションがあるか。これが「追加ログインゼロ」の分岐点 ──
-  const claims = await identityFromSession(request, env);
+  // PWA 専用 client (device_browser) だけは、拡張の端末トークンでも通す (ログイン不要を保つ)。
+  const claims =
+    (client.device_browser ? await identityFromBrowserDevice(request, env) : null) ??
+    (await identityFromSession(request, env));
   if (!claims) {
     // 既存の browser login に送り、戻り先として **この authorize URL をそのまま** 渡す。
     // login 完了後にここへ戻ってくると cookie が付いているので、今度は無言で code が出る。
