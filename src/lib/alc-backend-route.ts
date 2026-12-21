@@ -837,6 +837,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
     methods: { browser: ["GET"], device: ["GET"] },
   },
+  // 端末 (X-Device-Id) の点呼の営業所の車両の登録番号 (通常点呼の画面の印刷の表が引く。営業所の決め方は vehicle-candidates と共通。
+  // キオスクの鍵だけ — 運行管理者席・測定台は device-data-proxy の許可表で止まる。Refs ippoan/alc-app#1191)
+  { match: "exact", path: "/api/tenko/device-vehicles", binding: "ALC_MEASUREMENTS", host: "alc-measurements", proxies: ["device"], methods: { device: ["GET"] } },
   // 対面点呼に切り替えた点呼で、判定の前に所属の照合の結果を見る (判定と同じく管理画面と運行管理者席)
   {
     match: "pattern",

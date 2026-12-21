@@ -499,6 +499,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "PUT", path: "/api/tenko/sessions/s-1/carrying-items" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/vehicle" },
     { method: "GET", path: "/api/tenko/sessions/s-1/vehicle-candidates" },
+    // 端末の営業所の車両の登録番号 (通常点呼の印刷の表。Refs ippoan/alc-app#1191)
+    { method: "GET", path: "/api/tenko/device-vehicles" },
     { method: "POST", path: "/api/tenko/sessions/s-1/cancel" },
     { method: "POST", path: "/api/tenko/equipment-failures" },
     { method: "GET", path: "/api/carrying-items" },
@@ -3284,22 +3286,52 @@ describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
   const call = async (path: string, method: string, role: string, e = env(), sub?: string, tenant?: string) =>
     handleDeviceDataProxy(req(path, { method, token: await tokenFor(role, sub, tenant) }), e);
 
-  it("キオスクの鍵: GET /api/tenko/offices と PDF の 2 口は forward する", async () => {
+  it("キオスクの鍵: PDF の 2 口は forward する", async () => {
     const fetchMock = okFetch();
-    for (const path of ["/api/tenko/offices", "/api/dtako/print-docs/recent?minutes=60", "/api/dtako/print-docs/123/etc"]) {
+    for (const path of ["/api/dtako/print-docs/recent?minutes=60", "/api/dtako/print-docs/123/etc"]) {
       const res = await call(`/device-data-proxy${path}`, "GET", DEVICE_ROLE_KIOSK);
       expect(res.status, path).toBe(200);
     }
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
-      "https://alc-api.test.example/api/tenko/offices",
       "https://alc-api.test.example/api/dtako/print-docs/recent?minutes=60",
       "https://alc-api.test.example/api/dtako/print-docs/123/etc",
     ]);
   });
 
-  it("★ キオスクの鍵: POST /api/tenko/offices・PDF の口の POST・形の違う 1 件は 403", async () => {
+  it("キオスクの鍵: GET /api/tenko/device-vehicles は ALC_MEASUREMENTS へ X-Device-Id (token の sub) 付きで回る", async () => {
+    const fetchMock = okFetch();
+    const measurements = { fetch: vi.fn(async (): Promise<Response> => new Response('{"registration_numbers":[]}')) };
+    const e = env({ ALC_MEASUREMENTS: measurements as unknown as Fetcher });
+    const res = await handleDeviceDataProxy(
+      req("/device-data-proxy/api/tenko/device-vehicles", {
+        method: "GET",
+        token: await tokenFor(DEVICE_ROLE_KIOSK),
+        headers: { "X-Device-Id": "device-fake-9" },
+      }),
+      e,
+    );
+    expect(res.status).toBe(200);
+    expect(measurements.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = measurements.fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(String(url)).pathname).toBe("/api/tenko/device-vehicles");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-Device-Id"]).toBe(`alarm:${FP}`);
+    expect(headers["X-Tenant-ID"]).toBe(TENANT);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ キオスクの鍵: GET /api/tenko/offices は 403 に戻る (画面が device-vehicles に移った)", async () => {
+    const fetchMock = okFetch();
+    expect((await call("/device-data-proxy/api/tenko/offices", "GET", DEVICE_ROLE_KIOSK)).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ キオスクの鍵: device-vehicles の POST・offices の POST・PDF の口の POST・形の違う 1 件は 403", async () => {
     const fetchMock = okFetch();
     for (const [method, path] of [
+      ["POST", "/api/tenko/device-vehicles"],
+      ["PUT", "/api/tenko/device-vehicles"],
+      ["GET", "/api/tenko/device-vehicles/extra"],
       ["POST", "/api/tenko/offices"],
       ["POST", "/api/dtako/print-docs"],
       ["POST", "/api/dtako/print-docs/recent"],
@@ -3313,10 +3345,15 @@ describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("運行管理者席の鍵: GET /api/tenko/offices は従来どおり通り、PDF の 2 口とプリンターは 403", async () => {
+  it("運行管理者席の鍵: GET /api/tenko/offices は従来どおり通り、device-vehicles・PDF の 2 口・プリンターは 403", async () => {
     const fetchMock = okFetch();
     expect((await call("/device-data-proxy/api/tenko/offices", "GET", DEVICE_ROLE_TENKO_MANAGER)).status).toBe(200);
-    for (const path of ["/api/dtako/print-docs/recent", "/api/dtako/print-docs/123/daily", "/api/device/printer"]) {
+    for (const path of [
+      "/api/tenko/device-vehicles",
+      "/api/dtako/print-docs/recent",
+      "/api/dtako/print-docs/123/daily",
+      "/api/device/printer",
+    ]) {
       expect((await call(`/device-data-proxy${path}`, "GET", DEVICE_ROLE_TENKO_MANAGER)).status, path).toBe(403);
     }
     expect(fetchMock).toHaveBeenCalledTimes(1);
