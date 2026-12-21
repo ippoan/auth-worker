@@ -835,20 +835,20 @@ function isBugReportNoticeGroup(backendPath: string, url: URL): boolean {
 const DEVICE_PRINTER_PATH = "/api/device/printer";
 
 /**
- * 検証済みの端末の token の sub (`alarm:<fingerprint>`) が指す**その端末自身の**鍵の記録の printer と sides を返す。
- * 他の端末を指す引数は無い。sub が鍵の形でない・記録が無い・他テナント・失効済みは `{ printer: null, sides: "one-sided" }`。
- * 未設定の欄は printer = null・sides = `"one-sided"`。
+ * 検証済みの端末の token の sub (`alarm:<fingerprint>`) が指す**その端末自身の**鍵の記録の printer・sides・fit を返す。
+ * 他の端末を指す引数は無い。sub が鍵の形でない・記録が無い・他テナント・失効済みは
+ * `{ printer: null, sides: "one-sided", fit: true }`。未設定の欄は printer = null・sides = `"one-sided"`・fit = `true`。
  */
 async function readOwnDevicePrinter(
   env: Env,
   sub: unknown,
   tenantId: string,
-): Promise<{ printer: string | null; sides: PrinterSides }> {
-  const none = { printer: null, sides: "one-sided" as const };
+): Promise<{ printer: string | null; sides: PrinterSides; fit: boolean }> {
+  const none = { printer: null, sides: "one-sided" as const, fit: true };
   if (typeof sub !== "string" || !sub.startsWith(ALARM_SUB_PREFIX)) return none;
   const record = await getAlarmKeyRecord(env, sub.slice(ALARM_SUB_PREFIX.length));
   if (!record || record.tenant_id !== tenantId || record.revoked_at !== undefined) return none;
-  return { printer: record.printer ?? null, sides: record.printer_sides ?? "one-sided" };
+  return { printer: record.printer ?? null, sides: record.printer_sides ?? "one-sided", fit: record.printer_fit ?? true };
 }
 
 function jsonNoStore200(body: unknown): Response {

@@ -15,8 +15,9 @@
  *   POST /device/setup/alarm-key/revoke  — {fingerprint} → 失効 (削除しない)
  *   POST /device/setup/alarm-key/rename  — {fingerprint, label} → label だけを書き換える
  *                                          (Refs ippoan/alc-app-s3#352)
- *   POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?} → その端末のプリンターの宛先
- *                                          (null で消す) と片面・両面を書き換える (Refs ippoan/alc-app#1191)
+ *   POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?} → その端末のプリンターの宛先
+ *                                          (null で消す)・片面・両面・用紙に合わせて縮小を書き換える
+ *                                          (Refs ippoan/alc-app#1191)
  *
  * 鍵は登録時に用途 (`usage`) を 1 つだけ持つ。`kiosk` は `/device/alarm-token`
  * (CoreS3 の運行者端末)、`tenko-manager` は同じく `/device/alarm-token`
@@ -85,6 +86,8 @@ export interface AlarmKeyRecord {
   printer?: string | null;
   /** そのプリンターの片面・両面 (長辺とじ・短辺とじ)。管理画面で端末ごとに設定する。未設定 = `"one-sided"`。 */
   printer_sides?: PrinterSides;
+  /** 用紙のサイズに合わせて縮小して印刷するか。管理画面で端末ごとに設定する。未設定 = `true`。 */
+  printer_fit?: boolean;
 }
 
 /** 印刷の片面・両面 (IPP の `sides` と同じ語彙。Refs ippoan/alc-app#1191)。 */
@@ -301,6 +304,7 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
     dev_device: record.dev_device === true,
     printer: record.printer ?? null,
     printer_sides: record.printer_sides ?? "one-sided",
+    printer_fit: record.printer_fit ?? true,
   }));
   // desk_seats = ログインを保っている PC (鍵ではない。alc-app の「テスト着信」の宛先)
   return jsonNoStore({ keys, desk_seats: await listDeskSeats(env, pre.session.tenantId) });
@@ -418,13 +422,14 @@ export async function renameAlarmKeyLabel(
 }
 
 /**
- * POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?} でその端末のプリンターの宛先を書き換える
- * (Refs ippoan/alc-app#1191)。`printer: null` で消す。`sides` (片面・両面の長辺とじ・短辺とじ) は任意で、省略すると
- * 今の値を変えない。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
+ * POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?, fit?} でその端末のプリンターの宛先を書き換える
+ * (Refs ippoan/alc-app#1191)。`printer: null` で消す。`sides` (片面・両面の長辺とじ・短辺とじ) と `fit`
+ * (用紙に合わせて縮小) は任意で、省略すると今の値を変えない。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
  * record の tenant = session の tenant)。
  *
  * - 宛先が規則 (`lib/printer-addr.ts`) に合わない → 400 `invalid_printer` (保存は正規形 `a.b.c.d:631`)
  * - `sides` が `PRINTER_SIDES` の 3 値でない (省略を除く) → 400 `invalid_sides`
+ * - `fit` が boolean でない (省略を除く) → 400 `invalid_fit`
  * - record が無い場合と他 tenant の record の場合は同じ 404 (存在を漏らさない)
  * - 失効済みの鍵は 409 `revoked`
  */
@@ -437,20 +442,21 @@ export async function handleAlarmKeyPrinter(request: Request, env: Env): Promise
   const body = await readJsonBody(request);
   const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint : "";
   if (!fingerprint) return jsonNoStore({ error: "fingerprint が必要です" }, 400);
-  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, pre.session.tenantId, fingerprint, body.printer, body.sides));
+  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, pre.session.tenantId, fingerprint, body.printer, body.sides, body.fit));
 }
 
 export type SetAlarmKeyPrinterResult =
-  | { ok: true; fingerprint: string; printer: string | null; sides: PrinterSides }
-  | { ok: false; reason: "invalid_printer" | "invalid_sides" | "not_found" | "revoked" };
+  | { ok: true; fingerprint: string; printer: string | null; sides: PrinterSides; fit: boolean }
+  | { ok: false; reason: "invalid_printer" | "invalid_sides" | "invalid_fit" | "not_found" | "revoked" };
 
 /**
- * 鍵 `fingerprint` のプリンターの宛先と片面・両面を書き換える本体 (Refs ippoan/alc-app#1191)。cookie 版
+ * 鍵 `fingerprint` のプリンターの宛先・片面・両面・用紙に合わせて縮小を書き換える本体 (Refs ippoan/alc-app#1191)。cookie 版
  * (`handleAlarmKeyPrinter`) と server-to-server 版 (`POST /internal/alarm-keys/printer`) が共用する。
- * 入力 (`printer` / `sides`) は body の値をそのまま渡す。検査はここで行う。
+ * 入力 (`printer` / `sides` / `fit`) は body の値をそのまま渡す。検査はここで行う。
  *
  * - `printer` が `null` → 消す。それ以外で規則に合わない → `invalid_printer` (保存は正規形 `a.b.c.d:631`)
  * - `sides` が 3 値でない (省略を除く) → `invalid_sides`。省略すると今の値を変えない
+ * - `fit` が boolean でない (省略を除く) → `invalid_fit`。省略すると今の値を変えない (未設定は `true` 扱い)
  * - record が無い / `tenantId` と違う → `not_found` (存在を漏らさない)
  * - 失効済み → `revoked`
  */
@@ -460,6 +466,7 @@ export async function setAlarmKeyPrinter(
   fingerprint: string,
   rawPrinter: unknown,
   rawSides: unknown,
+  rawFit: unknown,
 ): Promise<SetAlarmKeyPrinterResult> {
   let printer: string | null = null;
   if (rawPrinter !== null) {
@@ -467,6 +474,7 @@ export async function setAlarmKeyPrinter(
     if (printer === null) return { ok: false, reason: "invalid_printer" };
   }
   if (rawSides !== undefined && !isPrinterSides(rawSides)) return { ok: false, reason: "invalid_sides" };
+  if (rawFit !== undefined && typeof rawFit !== "boolean") return { ok: false, reason: "invalid_fit" };
 
   const record = await getAlarmKeyRecord(env, fingerprint);
   if (!record || record.tenant_id !== tenantId) return { ok: false, reason: "not_found" };
@@ -474,15 +482,16 @@ export async function setAlarmKeyPrinter(
 
   record.printer = printer;
   if (rawSides !== undefined) record.printer_sides = rawSides;
+  if (rawFit !== undefined) record.printer_fit = rawFit;
   await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
-  return { ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided" };
+  return { ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided", fit: record.printer_fit ?? true };
 }
 
-const PRINTER_ERROR_STATUS = { invalid_printer: 400, invalid_sides: 400, not_found: 404, revoked: 409 } as const;
+const PRINTER_ERROR_STATUS = { invalid_printer: 400, invalid_sides: 400, invalid_fit: 400, not_found: 404, revoked: 409 } as const;
 
 /** `setAlarmKeyPrinter` の結果を両方の口に共通の応答にする。 */
 export function alarmKeyPrinterResponse(result: SetAlarmKeyPrinterResult): Response {
   if (!result.ok) return jsonNoStore({ error: result.reason }, PRINTER_ERROR_STATUS[result.reason]);
-  const { ok, fingerprint, printer, sides } = result;
-  return jsonNoStore({ ok, fingerprint, printer, sides });
+  const { ok, fingerprint, printer, sides, fit } = result;
+  return jsonNoStore({ ok, fingerprint, printer, sides, fit });
 }
