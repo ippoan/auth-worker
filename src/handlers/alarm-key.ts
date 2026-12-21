@@ -437,20 +437,52 @@ export async function handleAlarmKeyPrinter(request: Request, env: Env): Promise
   const body = await readJsonBody(request);
   const fingerprint = typeof body.fingerprint === "string" ? body.fingerprint : "";
   if (!fingerprint) return jsonNoStore({ error: "fingerprint が必要です" }, 400);
+  return alarmKeyPrinterResponse(await setAlarmKeyPrinter(env, pre.session.tenantId, fingerprint, body.printer, body.sides));
+}
+
+export type SetAlarmKeyPrinterResult =
+  | { ok: true; fingerprint: string; printer: string | null; sides: PrinterSides }
+  | { ok: false; reason: "invalid_printer" | "invalid_sides" | "not_found" | "revoked" };
+
+/**
+ * 鍵 `fingerprint` のプリンターの宛先と片面・両面を書き換える本体 (Refs ippoan/alc-app#1191)。cookie 版
+ * (`handleAlarmKeyPrinter`) と server-to-server 版 (`POST /internal/alarm-keys/printer`) が共用する。
+ * 入力 (`printer` / `sides`) は body の値をそのまま渡す。検査はここで行う。
+ *
+ * - `printer` が `null` → 消す。それ以外で規則に合わない → `invalid_printer` (保存は正規形 `a.b.c.d:631`)
+ * - `sides` が 3 値でない (省略を除く) → `invalid_sides`。省略すると今の値を変えない
+ * - record が無い / `tenantId` と違う → `not_found` (存在を漏らさない)
+ * - 失効済み → `revoked`
+ */
+export async function setAlarmKeyPrinter(
+  env: Env,
+  tenantId: string,
+  fingerprint: string,
+  rawPrinter: unknown,
+  rawSides: unknown,
+): Promise<SetAlarmKeyPrinterResult> {
   let printer: string | null = null;
-  if (body.printer !== null) {
-    printer = normalizePrinterAddr(body.printer);
-    if (printer === null) return jsonNoStore({ error: "invalid_printer" }, 400);
+  if (rawPrinter !== null) {
+    printer = normalizePrinterAddr(rawPrinter);
+    if (printer === null) return { ok: false, reason: "invalid_printer" };
   }
-  const sides = body.sides;
-  if (sides !== undefined && !isPrinterSides(sides)) return jsonNoStore({ error: "invalid_sides" }, 400);
+  if (rawSides !== undefined && !isPrinterSides(rawSides)) return { ok: false, reason: "invalid_sides" };
 
   const record = await getAlarmKeyRecord(env, fingerprint);
-  if (!record || record.tenant_id !== pre.session.tenantId) return jsonNoStore({ error: "not_found" }, 404);
-  if (record.revoked_at !== undefined) return jsonNoStore({ error: "revoked" }, 409);
+  if (!record || record.tenant_id !== tenantId) return { ok: false, reason: "not_found" };
+  if (record.revoked_at !== undefined) return { ok: false, reason: "revoked" };
 
   record.printer = printer;
-  if (sides !== undefined) record.printer_sides = sides;
+  if (rawSides !== undefined) record.printer_sides = rawSides;
   await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
-  return jsonNoStore({ ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided" });
+  return { ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided" };
+}
+
+const PRINTER_ERROR_STATUS = { invalid_printer: 400, invalid_sides: 400, not_found: 404, revoked: 409 } as const;
+
+/** `setAlarmKeyPrinter` の結果を両方の口に共通の応答にする。 */
+export function alarmKeyPrinterResponse(result: SetAlarmKeyPrinterResult): Response {
+  if (!result.ok) return jsonNoStore({ error: result.reason }, PRINTER_ERROR_STATUS[result.reason]);
+  const { ok, fingerprint, printer, sides } = result;
+  return jsonNoStore({ ok, fingerprint, printer, sides });
 }
