@@ -150,9 +150,12 @@ describe("handleLineworksCallback", () => {
     expect(loc).toContain("expires_in=3600");
     expect(loc).toContain("lw_callback=1");
     expect(res.headers.get("Set-Cookie")).toContain("logi_auth_token=");
-    // Google の callback だけが idp を載せる。LINE WORKS の token には key ごと無い (Refs ippoan/alc-app#387)
+    // LINE WORKS の callback は idp: "lineworks" を載せる (Refs ippoan/alc-app#1182)。user_id・名前の claim は足さない
     const token = res.headers.get("Set-Cookie")!.match(/logi_auth_token=([^;]+)/)![1]!;
-    expect(decodeJwtPayload(token)).not.toHaveProperty("idp");
+    const payload = decodeJwtPayload(token);
+    expect(payload!.idp).toBe("lineworks");
+    expect(payload).not.toHaveProperty("lw_uid");
+    expect(payload).not.toHaveProperty("lineworks_id");
     expect(mockUpsert).toHaveBeenCalledWith(env, {
       tenant_id: okUser.tenant_id,
       lineworks_id: "lw1",
