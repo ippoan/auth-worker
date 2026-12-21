@@ -265,7 +265,8 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 端末の送る値では何も決まらない。キオスクの鍵だけ (測定台・運行管理者席には開けない)。
  *
  * 日報・ETC利用明細書の印刷 (Refs ippoan/alc-app#1191): 通常点呼の画面が、端末の営業所の車両のうち直近に読み取った運行を
- * 表にして印刷する。読むだけの GET 4 本 — 営業所の一覧 (`GET /api/tenko/offices`。端末の営業所の車両を引く)、PDF の一覧
+ * 表にして印刷する。読むだけの GET 4 本 — この端末の営業所の車両の登録番号 (`GET /api/tenko/device-vehicles`。営業所は
+ * `X-Device-Id` から measurements が決める。vehicle-candidates と同じ判定)、PDF の一覧
  * (`GET /api/dtako/print-docs/recent`)、PDF 1 件 (`GET /api/dtako/print-docs/{unko_no}/{daily|etc}`、運行 NO は数字に固定)、
  * この端末のプリンター (`GET /api/device/printer`。転送せず auth-worker が鍵の記録から返す。下の `handleDevicePrinter`)。
  * **キオスクの鍵だけ** — 運行管理者席・測定台の鍵には開けない。
@@ -358,8 +359,9 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "PUT", pattern: /^\/api\/tenko\/sessions\/[^/]+\/escalate-remote$/ },
   { method: "POST", pattern: /^\/api\/car-inspections\/lookup$/ },
   { method: "POST", pattern: /^\/api\/timecard\/cards\/lookup$/ },
-  // 通常点呼の画面の印刷の表 (上の doc。Refs ippoan/alc-app#1191): 営業所の一覧・日報と ETC の PDF の一覧と 1 件・この端末のプリンター
-  { method: "GET", pattern: /^\/api\/tenko\/offices$/ },
+  // 通常点呼の画面の印刷の表 (上の doc。Refs ippoan/alc-app#1191): この端末の営業所の車両・日報と ETC の PDF の一覧と 1 件・この端末のプリンター
+  // (営業所の一覧 `GET /api/tenko/offices` は画面が使わなくなったので開けない)
+  { method: "GET", pattern: /^\/api\/tenko\/device-vehicles$/ },
   { method: "GET", pattern: /^\/api\/dtako\/print-docs\/recent$/ },
   { method: "GET", pattern: /^\/api\/dtako\/print-docs\/[0-9]{1,32}\/(daily|etc)$/ },
   { method: "GET", pattern: /^\/api\/device\/printer$/ },

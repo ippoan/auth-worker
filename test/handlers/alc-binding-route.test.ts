@@ -3786,12 +3786,14 @@ describe("点呼のセッション → ALC_MEASUREMENTS binding (点呼の記録
     [`/api/tenko/sessions/${ID}/close-interrupted`, "POST", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/in-person-scope`, "GET", ["browser", "device"]],
     [`/api/tenko/sessions/${ID}/vehicle-candidates`, "GET", ["browser", "device"]],
+    // 端末の営業所の車両 (端末の GET だけ。Refs ippoan/alc-app#1191)
+    ["/api/tenko/device-vehicles", "GET", ["device"]],
   ];
 
-  it("口ごとに、今通っている proxy だけが binding を引く (19 口)", () => {
+  it("口ごとに、今通っている proxy だけが binding を引く (20 口)", () => {
     const { tenko, env } = setupTenko();
     const target = { fetcher: tenko, host: "alc-measurements" };
-    expect(ROWS).toHaveLength(19);
+    expect(ROWS).toHaveLength(20);
     for (const [path, method, allowed] of ROWS) {
       for (const proxy of PROXIES) {
         const want = allowed.includes(proxy) ? target : null;
