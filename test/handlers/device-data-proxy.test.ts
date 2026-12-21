@@ -942,6 +942,59 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     });
   }
 
+  it("★ lineworks-notice の group が 1 つでも bug-report なら 403 (不具合報告の宛先は席の鍵に開けない。Refs ippoan/alc-app#1182)", async () => {
+    const fetchMock = okFetch();
+    const queries = [
+      "?group=bug-report",
+      "?group=Bug-Report",
+      "?group=BUG-REPORT",
+      "?group=x&group=bug-report",
+      "?group=bug-report&group=x",
+      "?group=bug%2Dreport",
+      "?group=%42ug-%52eport",
+      "?group=%20bug-report%20",
+      "?foo=1&group=bug-report",
+    ];
+    const paths = ["/api/notify/lineworks-notice", "/api/notify/lineworks-notice/candidates"];
+    for (const q of queries) {
+      for (const { method, path } of [
+        { method: "GET", path: paths[0]! },
+        { method: "PUT", path: paths[0]! },
+        { method: "GET", path: paths[1]! },
+      ]) {
+        const res = await handleDeviceDataProxy(
+          req(`/device-data-proxy${path}${q}`, {
+            method,
+            token: await managerToken(),
+            ...(method !== "GET"
+              ? { headers: { "content-type": "application/json" }, body: JSON.stringify({}) }
+              : {}),
+          }),
+          env(),
+        );
+        expect(res.status, `${method} ${path}${q}`).toBe(403);
+      }
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("lineworks-notice の group が bug-report でなければ今までどおり forward する (query もそのまま)", async () => {
+    const fetchMock = okFetch();
+    for (const q of ["?group=unnamed-call", "?group=bug-reports", "?group=bug_report", "?bug-report=1"]) {
+      const res = await handleDeviceDataProxy(
+        req(`/device-data-proxy/api/notify/lineworks-notice${q}`, { method: "GET", token: await managerToken() }),
+        env(),
+      );
+      expect(res.status, q).toBe(200);
+    }
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://alc-api.test.example/api/notify/lineworks-notice?group=unnamed-call",
+      "https://alc-api.test.example/api/notify/lineworks-notice?group=bug-reports",
+      "https://alc-api.test.example/api/notify/lineworks-notice?group=bug_report",
+      "https://alc-api.test.example/api/notify/lineworks-notice?bug-report=1",
+    ]);
+  });
+
   it("★ 予定・遠隔点呼モニターの口以外は 1 本も通らない (既定拒否 — kiosk の許可表を引き継がない)", async () => {
     const fetchMock = okFetch();
     // kiosk が通せる口を中心に、運行管理者タブの他タブが叩く経路まで並べる。

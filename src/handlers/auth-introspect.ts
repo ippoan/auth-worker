@@ -36,12 +36,17 @@
  *
  * Response (RFC 7662 風):
  *   - 有効          : 200 `{ active: true, tenant_id, role, email, sub, exp,
- *                            org_wide, dev_device, token_kind? }`
+ *                            org_wide, dev_device, token_kind?, idp? }`
  *     `dev_device` (boolean) は device JWT の `dev_device` claim が true のときだけ
  *     true、それ以外は false (開発用の鍵から出した token かどうか)
  *     `token_kind` は payload にある場合のみ含める (issue #522: alc-app が
  *     device-key ログインを区別するため。通常ログインは省略され、既存
  *     consumer はキー自体を見ないので additive で壊れない)
+ *     `idp` も payload にある場合のみ含める (`"google"` / `"lineworks"`。どの方法で
+ *     ログインしたか。lib/access-token.ts の冒頭 doc)。alc-app の recorder が「LINE WORKS で
+ *     ログインした人の不具合の報告だけ LINE WORKS へ届ける」のに読む (Refs ippoan/alc-app#1182)。
+ *     認可の情報ではない (開発者の判定は lib/developer.ts の `idp === "google"` の厳密比較)。
+ *     token_kind と同じ additive で、既存 consumer は見ないので壊れない
  *   - 署名不正 / exp 切れ / env 不一致 / アプリ不許可テナント / origin 欠落:
  *                     200 `{ active: false }` (情報リーク回避)
  *   - 認証失敗      : 401 `{ error: "unauthorized" }`
@@ -141,6 +146,7 @@ export type IntrospectResult =
       org_wide: boolean;
       dev_device: boolean;
       token_kind?: unknown;
+      idp?: unknown;
     };
 
 /**
@@ -217,5 +223,7 @@ export async function introspectToken(
     // 未設定 (通常の Google/LINE WORKS 等ログイン) は含めない — 既存 consumer は
     // このキーを見ないので additive で壊れない。
     ...(payload.token_kind !== undefined ? { token_kind: payload.token_kind } : {}),
+    // どの方法でログインしたか (冒頭 doc)。claim が無ければ欄ごと出さない (token_kind と同じ作法)。
+    ...(payload.idp !== undefined ? { idp: payload.idp } : {}),
   };
 }

@@ -28,7 +28,7 @@ export interface OperatorSession {
   /** JWT の `token_kind` claim (issue #433 と同じ claim)。通常の Google ログインは
    *  付けないため `""`。dev-login (`"dev"`) / device-key (`"device-key"`) はここに入る。 */
   tokenKind: string;
-  /** JWT の `idp` claim。Google の callback が発行した token だけ `"google"`、ほかは `""`。
+  /** JWT の `idp` claim (`"google"` / `"lineworks"`。無ければ `""`。lib/access-token.ts)。
    *  読むのは `lib/developer.ts::isDeveloperGoogleSession` だけ (Refs ippoan/alc-app#387)。 */
   idp: string;
   /** JWT の `role` claim。無ければ `""`。 */

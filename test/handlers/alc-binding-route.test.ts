@@ -1400,6 +1400,44 @@ describe("notify の口 → ALC_NOTIFY binding (Refs ippoan/rust-alc-api#747)", 
     }
   });
 
+  it("notify の不具合報告の内部口 /api/internal/notify/bug-report は、どの proxy・method でも振り分けない (Service Binding 専用。Refs ippoan/alc-app#1182)", () => {
+    const { env } = setup();
+    const paths = [
+      "/api/internal/notify/bug-report",
+      "/api/internal/notify/bug-report/",
+      "/api/internal/notify/bug-report?x=1",
+      "/api/internal/notify/BUG-REPORT",
+      "/api/internal/notify/",
+    ];
+    for (const path of paths) {
+      for (const proxy of ["browser", "admin", "internal", "device", "rpc"] as const) {
+        for (const method of ["GET", "POST", "PUT", "DELETE", undefined]) {
+          expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
+        }
+      }
+    }
+    // 表のどの行も内部口を拾わない
+    for (const route of ALC_BINDING_ROUTES) {
+      const hit =
+        route.match === "pattern"
+          ? route.pattern.test("/api/internal/notify/bug-report")
+          : route.match === "prefix"
+            ? "/api/internal/notify/bug-report".startsWith(route.path)
+            : route.path === "/api/internal/notify/bug-report";
+      expect(hit, JSON.stringify(route.match === "pattern" ? String(route.pattern) : route.path)).toBe(false);
+    }
+  });
+
+  it("notify の不具合報告の内部口は、画面用の alc-proxy から 404 (alc-notify へ届かない)", async () => {
+    const { notify, cloudRun, env } = setup();
+    for (const method of ["GET", "POST"]) {
+      const res = await handleAlcProxy(alcReq("/alc-proxy/api/internal/notify/bug-report", { method }), env);
+      expect(res.status, method).toBe(404);
+    }
+    expect(notify.fetch).not.toHaveBeenCalled();
+    expect(cloudRun).not.toHaveBeenCalled();
+  });
+
   it("(h) alc-proxy の文書の GET・DELETE・upload・recompute は binding。upload の multipart の本文と Content-Type はそのまま", async () => {
     const { notify, cloudRun, env } = setup();
     const res = await handleAlcProxy(alcReq(`/alc-proxy/api/notify/documents/${DOC}/preview?original=true`, { method: "GET" }), env);
