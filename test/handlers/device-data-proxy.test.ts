@@ -1304,6 +1304,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "DELETE", path: `/api/tenko/manager-shift-groups/${MID}` },
     { method: "GET", path: "/api/tenko/manager-roster" },
     { method: "PUT", path: "/api/tenko/manager-roster" },
+    // 運行の一覧 (点呼簿 (Excel) が運行の時間帯で車両の行を決める。Refs ippoan/alc-app#1214)
+    { method: "GET", path: "/api/operations" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
@@ -1443,6 +1445,12 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       ["POST", "/api/tenko/manager-roster"],
       ["DELETE", "/api/tenko/manager-roster"],
       ["GET", "/api/tenko/manager-roster/x"],
+      ["POST", "/api/operations"],
+      ["DELETE", "/api/operations"],
+      ["GET", "/api/operations/2610010800000000001"],
+      ["DELETE", "/api/operations/2610010800000000001"],
+      ["GET", "/api/operations/calendar"],
+      ["GET", "/api/operationsx"],
     ] as const) {
       const res = await handleDeviceDataProxy(
         req(`/device-data-proxy${path}`, {
