@@ -106,7 +106,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * 完全一致の行を先に置き、端末用 (運行管理者席の鍵) にも GET で回す。Refs ippoan/alc-app#1214)、
  * 変更記録 (`/api/dtako/operation-changes`)、イベントの分類 (`/api/event-classifications/`、更新を含む prefix)、
  * 車両の現在地のログの読み取り 4 口 (`/api/dtako-logs/current`・`current/select`・`by-date`・`by-date-range`、完全一致。
- * `bulk` は上の行のまま)。`current` だけ RPC にも GET で開ける (dtako-scraper-relay の週 1 の車両点検メールが車両ごとの最終データ時刻を読む)。nuxt-dtako-admin・nuxt_dtako_logs・alc-app の管理画面が /alc-proxy 経由で呼ぶ。
+ * `bulk` は上の行のまま)。`current` だけ RPC にも GET で開ける (dtako-scraper-relay の週 1 の車両点検メールが車両ごとの最終データ時刻を読む)。
+ * `current` と `by-date-range` は端末用 (運行管理者席の鍵) にも GET で開ける (点呼簿 (Excel) の車両の行に動態を出す。Refs ippoan/alc-app#1214)。nuxt-dtako-admin・nuxt_dtako_logs・alc-app の管理画面が /alc-proxy 経由で呼ぶ。
  * `/api/internal/operations` (完全一致) は内部用の proxy (shared-secret のクラス。nuxt-dtako-admin の server route) だけ。
  * 1 運行の KUDGSIR.csv `/api/internal/operations/{運行 NO}/csv/kudgsir` (運行 NO は数字に固定、種類は kudgsir だけ。GET だけ) も
  * 内部用の proxy だけ (dtako-scraper-relay が ETC カードの走行日を探し直す。Refs ohishi-exp/nuxt-dtako-admin#1287)。
@@ -228,10 +229,11 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/dtako/operation-changes", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "prefix", path: "/api/event-classifications/", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   // rpc は GET だけ (dtako-scraper-relay の週 1 の車両点検メール。Refs ohishi-exp/nuxt-dtako-admin の vehicle-health-report)
-  { match: "exact", path: "/api/dtako-logs/current", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "rpc"], methods: { rpc: ["GET"] } },
+  // device (運行管理者席の鍵) も GET だけ (点呼簿 (Excel) の車両の行に動態を出す。Refs ippoan/alc-app#1214)
+  { match: "exact", path: "/api/dtako-logs/current", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "rpc", "device"], methods: { rpc: ["GET"], device: ["GET"] } },
   { match: "exact", path: "/api/dtako-logs/current/select", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
   { match: "exact", path: "/api/dtako-logs/by-date", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
-  { match: "exact", path: "/api/dtako-logs/by-date-range", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser"] },
+  { match: "exact", path: "/api/dtako-logs/by-date-range", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["browser", "device"], methods: { device: ["GET"] } },
   { match: "exact", path: "/api/internal/operations", binding: "ALC_DTAKO", host: "alc-dtako", proxies: ["internal"] },
   {
     match: "pattern",

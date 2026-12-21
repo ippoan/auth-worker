@@ -1306,6 +1306,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/tenko/manager-roster" },
     // 運行の一覧 (点呼簿 (Excel) が運行の時間帯で車両の行を決める。Refs ippoan/alc-app#1214)
     { method: "GET", path: "/api/operations" },
+    // 位置のログの読み取り 2 口 (点呼簿 (Excel) の車両の行に動態を出す。Refs ippoan/alc-app#1214)
+    { method: "GET", path: "/api/dtako-logs/by-date-range" },
+    { method: "GET", path: "/api/dtako-logs/current" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
@@ -1451,6 +1454,12 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
       ["DELETE", "/api/operations/2610010800000000001"],
       ["GET", "/api/operations/calendar"],
       ["GET", "/api/operationsx"],
+      ["POST", "/api/dtako-logs/by-date-range"],
+      ["POST", "/api/dtako-logs/current"],
+      ["GET", "/api/dtako-logs/current/select"],
+      ["GET", "/api/dtako-logs/by-date"],
+      ["POST", "/api/dtako-logs/bulk"],
+      ["GET", "/api/dtako-logs/currentx"],
     ] as const) {
       const res = await handleDeviceDataProxy(
         req(`/device-data-proxy${path}`, {
