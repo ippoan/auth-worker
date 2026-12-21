@@ -11,6 +11,9 @@ account_id = "24b45709d060d957340180e995f0d373"
 # version ごとの preview URL (<hash>-auth-worker.<subdomain>.workers.dev) を有効化。
 # release-wave の no-traffic stage で upload した version へ、その専用 URL から
 # 移動して検証できる。production traffic は custom route のままで workers_dev とは独立。
+# 本番の workers.dev は閉じる (2026-12-20 に API で無効化済み。明示しないと次の deploy で戻る、ci-workflows#208)。
+# staging は [env.staging] で true を明示 (CI の secret fingerprint 検査が使う)
+workers_dev = false
 preview_urls = true
 
 [vars]
