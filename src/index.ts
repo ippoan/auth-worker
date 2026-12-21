@@ -42,6 +42,7 @@ import {
 } from "./handlers/api-users";
 import { handleLogout } from "./handlers/logout";
 import { handleDeskSessionEnd, handleDeskSessionToken } from "./handlers/desk-session";
+import { BT_PHONE } from "./lib/desk-session";
 import { handleLogoutReturn } from "./handlers/logout-return";
 import { handleJoinPage } from "./handlers/join-page";
 import { handleJoinDone } from "./handlers/join-callback";
@@ -1118,6 +1119,11 @@ export default {
             return await handleDeskSessionToken(request, env);
           case "/desk-session/end":
             return await handleDeskSessionEnd(request, env);
+          // 「スマホでログイン」: 上と同じ口の別の種類 (Refs ippoan/alc-app#1228)
+          case "/bt-login/token":
+            return await handleDeskSessionToken(request, env, BT_PHONE);
+          case "/bt-login/end":
+            return await handleDeskSessionEnd(request, env, BT_PHONE);
           // 警告デバイスの署名 → 短命の端末 JWT (Refs #551)。応答は /device/token と同じ形。
           case "/device/alarm-token":
             return await handleDeviceAlarmToken(request, env);

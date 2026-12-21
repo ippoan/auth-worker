@@ -8,7 +8,7 @@
  * 例外は `idp` と `perms` の 2 つだけ (下。rust の `AppClaims` は未知の claim を無視する):
  *
  * - access JWT (`AppClaims`): `{ sub, email, name, tenant_id, role, org_slug?, iat, exp }`、
- *   HS256 / `JWT_SECRET`、`exp = iat + 3600`。`org_slug` は None のとき field 省略。
+ *   HS256 / `JWT_SECRET`、`exp = iat + 3600` (「スマホでログイン」の取り直しだけ 600。lib/desk-session.ts)。`org_slug` は None のとき field 省略。
  * - `idp` (rust には無い claim。どの方法でログインしたか): Google の callback (と、Google で入った
  *   点呼受付の保つログインの取り直し) が発行する token には `idp: "google"`、LINE WORKS の
  *   callback (と、LINE WORKS で入った保つログインの取り直し) には `idp: "lineworks"` を足す
@@ -56,6 +56,7 @@ export async function createAccessToken(
   orgSlug: string | null,
   nowSec: number = Math.floor(Date.now() / 1000),
   loginProvider?: LoginProvider,
+  expirySec: number = ACCESS_TOKEN_EXPIRY_SECS,
 ): Promise<string> {
   const payload: Record<string, unknown> = {
     sub: user.id,
@@ -64,7 +65,7 @@ export async function createAccessToken(
     tenant_id: user.tenant_id,
     role: user.role,
     iat: nowSec,
-    exp: nowSec + ACCESS_TOKEN_EXPIRY_SECS,
+    exp: nowSec + expirySec,
   };
   // rust 側は org_slug: Option<String> を serde で skip するので None は field ごと省略する。
   if (orgSlug) payload.org_slug = orgSlug;

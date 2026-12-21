@@ -11,7 +11,7 @@ import { getAllowedOrigins } from "../lib/config";
 import { checkOrgAccess, checkAppTenant } from "../lib/acl";
 import { verifyOAuthState, isAllowedRedirectUri } from "../lib/security";
 import { setAuthCookie } from "../lib/cookies";
-import { DESK_SESSION_KEEP, issueDeskSession } from "../lib/desk-session";
+import { issueDeskSession, keptLoginKind } from "../lib/desk-session";
 import { resolveSecret } from "../lib/secret";
 import { decryptBotSecret } from "../lib/lineworks-crypto";
 import { resolveSsoConfig, upsertLineworksUser, saveRefreshToken } from "../lib/alc-internal";
@@ -135,18 +135,17 @@ export async function handleLineworksCallback(request: Request, env: Env): Promi
   console.log(JSON.stringify({ event: "lw_login_success", externalOrgId, redirectUri }));
   const headers = new Headers({ Location: `${redirectUri}#${fragment.toString()}` });
   headers.append("Set-Cookie", setAuthCookie(token, url.hostname));
-  // 点呼受付の「翌朝まで保つ」: 取り直し用の cookie を足す
-  if (keep === DESK_SESSION_KEEP) {
-    headers.append(
-      "Set-Cookie",
-      await issueDeskSession(env, {
-        lineworks_id: profile.userId,
-        tenant_id: config.tenant_id,
-        email: emailOrId(profile),
-        name: displayName(profile),
-        origin: redirectOrigin,
-      }),
-    );
+  // PC に保つログイン (点呼受付の「翌朝まで保つ」・「スマホでログイン」): 取り直し用の cookie を足す
+  const kept = keptLoginKind(keep);
+  if (kept) {
+    const identity = {
+      lineworks_id: profile.userId,
+      tenant_id: config.tenant_id,
+      email: emailOrId(profile),
+      name: displayName(profile),
+      origin: redirectOrigin,
+    };
+    headers.append("Set-Cookie", await issueDeskSession(env, identity, undefined, kept));
   }
   return new Response(null, { status: 302, headers });
 }
