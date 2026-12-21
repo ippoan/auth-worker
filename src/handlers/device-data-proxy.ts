@@ -46,7 +46,7 @@ import {
   DEVICE_ROLE_BP_STATION,
   DEVICE_ROLE_CAM_HOST,
 } from "../lib/device";
-import { getAlarmKeyRecord, type PrinterSides } from "./alarm-key";
+import { getAlarmKeyRecord, type PrinterProtocol, type PrinterSides } from "./alarm-key";
 
 /** `/device/alarm-token` が出す端末の token の sub の頭 (`alarm:<fingerprint>`。alarm-key.ts の一覧の `sub` と同じ形)。 */
 const ALARM_SUB_PREFIX = "alarm:";
@@ -842,17 +842,17 @@ function isBugReportNoticeGroup(backendPath: string, url: URL): boolean {
 const DEVICE_PRINTER_PATH = "/api/device/printer";
 
 /**
- * 検証済みの端末の token の sub (`alarm:<fingerprint>`) が指す**その端末自身の**鍵の記録の printer・sides・fit・auto を返す。
+ * 検証済みの端末の token の sub (`alarm:<fingerprint>`) が指す**その端末自身の**鍵の記録の printer・sides・fit・auto・protocol を返す。
  * 他の端末を指す引数は無い。sub が鍵の形でない・記録が無い・他テナント・失効済みは
- * `{ printer: null, sides: "one-sided", fit: true, auto: false }`。未設定の欄は printer = null・sides = `"one-sided"`・
- * fit = `true`・auto = `false`。
+ * `{ printer: null, sides: "one-sided", fit: true, auto: false, protocol: "ipp" }`。未設定の欄は printer = null・
+ * sides = `"one-sided"`・fit = `true`・auto = `false`・protocol = `"ipp"`。
  */
 async function readOwnDevicePrinter(
   env: Env,
   sub: unknown,
   tenantId: string,
-): Promise<{ printer: string | null; sides: PrinterSides; fit: boolean; auto: boolean }> {
-  const none = { printer: null, sides: "one-sided" as const, fit: true, auto: false };
+): Promise<{ printer: string | null; sides: PrinterSides; fit: boolean; auto: boolean; protocol: PrinterProtocol }> {
+  const none = { printer: null, sides: "one-sided" as const, fit: true, auto: false, protocol: "ipp" as const };
   if (typeof sub !== "string" || !sub.startsWith(ALARM_SUB_PREFIX)) return none;
   const record = await getAlarmKeyRecord(env, sub.slice(ALARM_SUB_PREFIX.length));
   if (!record || record.tenant_id !== tenantId || record.revoked_at !== undefined) return none;
@@ -861,6 +861,7 @@ async function readOwnDevicePrinter(
     sides: record.printer_sides ?? "one-sided",
     fit: record.printer_fit ?? true,
     auto: record.printer_auto ?? false,
+    protocol: record.printer_protocol ?? "ipp",
   };
 }
 

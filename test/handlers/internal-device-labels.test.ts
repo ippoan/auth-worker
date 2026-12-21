@@ -470,11 +470,12 @@ describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
       sides: "two-sided-long-edge",
       fit: true,
       auto: false,
+      protocol: "ipp",
     });
     expect(recordOf(env, FP)).toEqual({ ...before, printer: "192.168.1.20:631", printer_sides: "two-sided-long-edge" });
 
     const keep = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.6" }), env);
-    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "two-sided-long-edge", fit: true, auto: false });
+    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "two-sided-long-edge", fit: true, auto: false, protocol: "ipp" });
   });
 
   it("fit を書き、応答に出す。fit 省略は今の値を保つ", async () => {
@@ -486,11 +487,11 @@ describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
       env,
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: "192.168.1.20:631", sides: "one-sided", fit: false, auto: false });
+    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: "192.168.1.20:631", sides: "one-sided", fit: false, auto: false, protocol: "ipp" });
     expect(recordOf(env, FP)).toEqual({ ...before, printer: "192.168.1.20:631", printer_fit: false });
 
     const keep = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.6" }), env);
-    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "one-sided", fit: false, auto: false });
+    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "one-sided", fit: false, auto: false, protocol: "ipp" });
     expect(recordOf(env, FP).printer_fit).toBe(false);
   });
 
@@ -510,12 +511,30 @@ describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
       sides: "one-sided",
       fit: true,
       auto: true,
+      protocol: "ipp",
     });
     expect(recordOf(env, FP)).toEqual({ ...before, printer: "192.168.1.20:631", printer_auto: true });
 
     const keep = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.6" }), env);
-    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "one-sided", fit: true, auto: true });
+    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "one-sided", fit: true, auto: true, protocol: "ipp" });
     expect(recordOf(env, FP).printer_auto).toBe(true);
+  });
+
+  it("protocol を書き、応答に出す。protocol 省略は今の値を保つ", async () => {
+    const env = makeEnv();
+    putKey(env, FP, "tenant-a");
+    const before = recordOf(env, FP);
+    const res = await handleInternalAlarmKeyPrinter(
+      post({ tenant_id: "tenant-a", fingerprint: FP, printer: "192.168.1.20", protocol: "lpr" }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: "192.168.1.20:631", sides: "one-sided", fit: true, auto: false, protocol: "lpr" });
+    expect(recordOf(env, FP)).toEqual({ ...before, printer: "192.168.1.20:631", printer_protocol: "lpr" });
+
+    const keep = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.6" }), env);
+    expect(await keep.json()).toEqual({ ok: true, fingerprint: FP, printer: "10.0.0.6:631", sides: "one-sided", fit: true, auto: false, protocol: "lpr" });
+    expect(recordOf(env, FP).printer_protocol).toBe("lpr");
   });
 
   it("printer: null で消す。sides を一度も書いていなければ one-sided を返す", async () => {
@@ -523,7 +542,7 @@ describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
     putKey(env, FP, "tenant-a");
     const res = await handleInternalAlarmKeyPrinter(post({ tenant_id: "tenant-a", fingerprint: FP, printer: null }), env);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: null, sides: "one-sided", fit: true, auto: false });
+    expect(await res.json()).toEqual({ ok: true, fingerprint: FP, printer: null, sides: "one-sided", fit: true, auto: false, protocol: "ipp" });
     expect(recordOf(env, FP).printer).toBeNull();
   });
 
@@ -562,6 +581,7 @@ describe("POST /internal/alarm-keys/printer (Refs ippoan/alc-app#1191)", () => {
     ["sides が 3 値以外", { tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5", sides: "duplex" }, "invalid_sides"],
     ["fit が boolean でない", { tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5", fit: "false" }, "invalid_fit"],
     ["auto が boolean でない", { tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5", auto: "true" }, "invalid_auto"],
+    ["protocol が ipp / lpr でない", { tenant_id: "tenant-a", fingerprint: FP, printer: "10.0.0.5", protocol: "raw" }, "invalid_protocol"],
     ["壊れた body", "{not json", "tenant_id_required"],
   ])("%s → 400 で書き換えない", async (_n, body, error) => {
     const env = makeEnv();
