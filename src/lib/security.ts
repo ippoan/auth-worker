@@ -40,7 +40,7 @@ export async function verifyOAuthState(
   provider?: string;
   external_org_id?: string;
   join_org?: string;
-  /** 点呼受付の「翌朝まで保つ」ログイン (lib/desk-session.ts) */
+  /** PC に保つログインの種類 (`tenko_desk` / `bt_phone`。lib/desk-session.ts の `KeptLoginKind`) */
   keep?: string;
   code_verifier?: string;
   idp_hint?: string;
