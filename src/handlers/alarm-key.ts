@@ -15,8 +15,8 @@
  *   POST /device/setup/alarm-key/revoke  — {fingerprint} → 失効 (削除しない)
  *   POST /device/setup/alarm-key/rename  — {fingerprint, label} → label だけを書き換える
  *                                          (Refs ippoan/alc-app-s3#352)
- *   POST /device/setup/alarm-keys/printer — {fingerprint, printer} → その端末のプリンターの宛先を
- *                                          書き換える (null で消す。Refs ippoan/alc-app#1191)
+ *   POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?} → その端末のプリンターの宛先
+ *                                          (null で消す) と片面・両面を書き換える (Refs ippoan/alc-app#1191)
  *
  * 鍵は登録時に用途 (`usage`) を 1 つだけ持つ。`kiosk` は `/device/alarm-token`
  * (CoreS3 の運行者端末)、`tenko-manager` は同じく `/device/alarm-token`
@@ -83,6 +83,18 @@ export interface AlarmKeyRecord {
    * 端末は `GET /device-data-proxy/api/device/printer` で自分の値だけを読む (Refs ippoan/alc-app#1191)。
    */
   printer?: string | null;
+  /** そのプリンターの片面・両面 (長辺とじ・短辺とじ)。管理画面で端末ごとに設定する。未設定 = `"one-sided"`。 */
+  printer_sides?: PrinterSides;
+}
+
+/** 印刷の片面・両面 (IPP の `sides` と同じ語彙。Refs ippoan/alc-app#1191)。 */
+export type PrinterSides = "one-sided" | "two-sided-long-edge" | "two-sided-short-edge";
+
+/** 受理する `sides` の正本。 */
+export const PRINTER_SIDES: ReadonlyArray<PrinterSides> = ["one-sided", "two-sided-long-edge", "two-sided-short-edge"];
+
+function isPrinterSides(value: unknown): value is PrinterSides {
+  return typeof value === "string" && (PRINTER_SIDES as ReadonlyArray<string>).includes(value);
 }
 
 const RECORD_PREFIX = "alarmkey:";
@@ -288,6 +300,7 @@ export async function handleAlarmKeyList(request: Request, env: Env): Promise<Re
     ...(record.revoked_at !== undefined ? { revoked_at: record.revoked_at } : {}),
     dev_device: record.dev_device === true,
     printer: record.printer ?? null,
+    printer_sides: record.printer_sides ?? "one-sided",
   }));
   // desk_seats = ログインを保っている PC (鍵ではない。alc-app の「テスト着信」の宛先)
   return jsonNoStore({ keys, desk_seats: await listDeskSeats(env, pre.session.tenantId) });
@@ -405,11 +418,13 @@ export async function renameAlarmKeyLabel(
 }
 
 /**
- * POST /device/setup/alarm-keys/printer — {fingerprint, printer} でその端末のプリンターの宛先を書き換える
- * (Refs ippoan/alc-app#1191)。`printer: null` で消す。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
+ * POST /device/setup/alarm-keys/printer — {fingerprint, printer, sides?} でその端末のプリンターの宛先を書き換える
+ * (Refs ippoan/alc-app#1191)。`printer: null` で消す。`sides` (片面・両面の長辺とじ・短辺とじ) は任意で、省略すると
+ * 今の値を変えない。他の欄は触らない。認可は改名と同じ (運行管理者・管理者、
  * record の tenant = session の tenant)。
  *
  * - 宛先が規則 (`lib/printer-addr.ts`) に合わない → 400 `invalid_printer` (保存は正規形 `a.b.c.d:631`)
+ * - `sides` が `PRINTER_SIDES` の 3 値でない (省略を除く) → 400 `invalid_sides`
  * - record が無い場合と他 tenant の record の場合は同じ 404 (存在を漏らさない)
  * - 失効済みの鍵は 409 `revoked`
  */
@@ -427,12 +442,15 @@ export async function handleAlarmKeyPrinter(request: Request, env: Env): Promise
     printer = normalizePrinterAddr(body.printer);
     if (printer === null) return jsonNoStore({ error: "invalid_printer" }, 400);
   }
+  const sides = body.sides;
+  if (sides !== undefined && !isPrinterSides(sides)) return jsonNoStore({ error: "invalid_sides" }, 400);
 
   const record = await getAlarmKeyRecord(env, fingerprint);
   if (!record || record.tenant_id !== pre.session.tenantId) return jsonNoStore({ error: "not_found" }, 404);
   if (record.revoked_at !== undefined) return jsonNoStore({ error: "revoked" }, 409);
 
   record.printer = printer;
+  if (sides !== undefined) record.printer_sides = sides;
   await env.AUTH_CONFIG.put(recordKey(fingerprint), JSON.stringify(record));
-  return jsonNoStore({ ok: true, fingerprint, printer });
+  return jsonNoStore({ ok: true, fingerprint, printer, sides: record.printer_sides ?? "one-sided" });
 }
