@@ -3364,19 +3364,19 @@ describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
   it("GET /api/device/printer: 自分の鍵の記録の値を返し、転送しない", async () => {
     const fetchMock = okFetch();
     const e = kvEnv({
-      [`alarmkey:${FP}`]: record({ printer: "192.168.1.20:631", printer_sides: "two-sided-short-edge", printer_fit: false }),
+      [`alarmkey:${FP}`]: record({ printer: "192.168.1.20:631", printer_sides: "two-sided-short-edge", printer_fit: false, printer_auto: true }),
       [`alarmkey:${OTHER_FP}`]: record({ printer: "10.0.0.9:631", printer_sides: "two-sided-long-edge", printer_fit: false }),
     });
     const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, e);
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ printer: "192.168.1.20:631", sides: "two-sided-short-edge", fit: false });
+    expect(await res.json()).toEqual({ printer: "192.168.1.20:631", sides: "two-sided-short-edge", fit: false, auto: true });
     // 他の端末を指す引数は無い (query は無視して自分の値を返す)
     const withQuery = await handleDeviceDataProxy(
       req(`${PRINTER}?fingerprint=${OTHER_FP}`, { method: "GET", token: await tokenFor(DEVICE_ROLE_KIOSK) }),
       e,
     );
-    expect(await withQuery.json()).toEqual({ printer: "192.168.1.20:631", sides: "two-sided-short-edge", fit: false });
+    expect(await withQuery.json()).toEqual({ printer: "192.168.1.20:631", sides: "two-sided-short-edge", fit: false, auto: true });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -3386,16 +3386,16 @@ describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
       ["未設定", { [`alarmkey:${FP}`]: record() }, undefined, undefined],
       ["null", { [`alarmkey:${FP}`]: record({ printer: null }) }, undefined, undefined],
       ["記録無し", {}, undefined, undefined],
-      ["他テナントの記録", { [`alarmkey:${FP}`]: record({ tenant_id: OTHER_TENANT, printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false }) }, undefined, undefined],
-      ["失効済み", { [`alarmkey:${FP}`]: record({ revoked_at: 2, printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false }) }, undefined, undefined],
-      ["鍵でない sub", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false }) }, FP, undefined],
-      ["sub が空", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false }) }, "", undefined],
-      ["鍵のテナントと token のテナントが違う", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false }) }, undefined, OTHER_TENANT],
+      ["他テナントの記録", { [`alarmkey:${FP}`]: record({ tenant_id: OTHER_TENANT, printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false, printer_auto: true }) }, undefined, undefined],
+      ["失効済み", { [`alarmkey:${FP}`]: record({ revoked_at: 2, printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false, printer_auto: true }) }, undefined, undefined],
+      ["鍵でない sub", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false, printer_auto: true }) }, FP, undefined],
+      ["sub が空", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false, printer_auto: true }) }, "", undefined],
+      ["鍵のテナントと token のテナントが違う", { [`alarmkey:${FP}`]: record({ printer: "10.0.0.1:631", printer_sides: "two-sided-long-edge", printer_fit: false, printer_auto: true }) }, undefined, OTHER_TENANT],
     ];
     for (const [label, data, sub, tenant] of cases) {
       const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, kvEnv(data), sub, tenant);
       expect(res.status, label).toBe(200);
-      expect(await res.json(), label).toEqual({ printer: null, sides: "one-sided", fit: true });
+      expect(await res.json(), label).toEqual({ printer: null, sides: "one-sided", fit: true, auto: false });
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -3405,7 +3405,17 @@ describe("通常点呼の印刷の表 (Refs ippoan/alc-app#1191)", () => {
     for (const [stored, expected] of [[undefined, true], [true, true], [false, false]] as const) {
       const extra = stored === undefined ? {} : { printer_fit: stored };
       const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, kvEnv({ [`alarmkey:${FP}`]: record({ printer: "10.0.0.2:631", ...extra }) }));
-      expect(await res.json(), String(stored)).toEqual({ printer: "10.0.0.2:631", sides: "one-sided", fit: expected });
+      expect(await res.json(), String(stored)).toEqual({ printer: "10.0.0.2:631", sides: "one-sided", fit: expected, auto: false });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("GET /api/device/printer: auto は未設定なら false、記録の値を返す", async () => {
+    const fetchMock = okFetch();
+    for (const [stored, expected] of [[undefined, false], [false, false], [true, true]] as const) {
+      const extra = stored === undefined ? {} : { printer_auto: stored };
+      const res = await call(PRINTER, "GET", DEVICE_ROLE_KIOSK, kvEnv({ [`alarmkey:${FP}`]: record({ printer: "10.0.0.2:631", ...extra }) }));
+      expect(await res.json(), String(stored)).toEqual({ printer: "10.0.0.2:631", sides: "one-sided", fit: true, auto: expected });
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });

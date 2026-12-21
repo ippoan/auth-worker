@@ -1085,13 +1085,13 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
     const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "192.168.1.20" }, headers), env);
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "192.168.1.20:631", sides: "one-sided", fit: true });
+    expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "192.168.1.20:631", sides: "one-sided", fit: true, auto: false });
     expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!)).toEqual({ ...before, printer: "192.168.1.20:631" });
     expect(await listPrinter()).toBe("192.168.1.20:631");
 
     const cleared = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: null }, headers), env);
     expect(cleared.status).toBe(200);
-    expect(await cleared.json()).toEqual({ ok: true, fingerprint, printer: null, sides: "one-sided", fit: true });
+    expect(await cleared.json()).toEqual({ ok: true, fingerprint, printer: null, sides: "one-sided", fit: true, auto: false });
     expect(await listPrinter()).toBeNull();
   });
 
@@ -1127,7 +1127,7 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
     for (const sides of ["two-sided-long-edge", "two-sided-short-edge", "one-sided"]) {
       const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", sides }, headers), env);
       expect(res.status, sides).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.5:631", sides, fit: true });
+      expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.5:631", sides, fit: true, auto: false });
       expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer_sides).toBe(sides);
       expect(await listed()).toBe(sides);
     }
@@ -1135,7 +1135,7 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
     await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", sides: "two-sided-short-edge" }, headers), env);
     // 省略 = 変えない (宛先だけ書き換える)
     const keep = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.6" }, headers), env);
-    expect(await keep.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.6:631", sides: "two-sided-short-edge", fit: true });
+    expect(await keep.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.6:631", sides: "two-sided-short-edge", fit: true, auto: false });
     expect(await listed()).toBe("two-sided-short-edge");
   });
 
@@ -1167,7 +1167,7 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
     for (const fit of [false, true, false]) {
       const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", fit }, headers), env);
       expect(res.status, String(fit)).toBe(200);
-      expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.5:631", sides: "one-sided", fit });
+      expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.5:631", sides: "one-sided", fit, auto: false });
       expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer_fit).toBe(fit);
       expect(await listed()).toBe(fit);
     }
@@ -1183,6 +1183,7 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
       printer: "10.0.0.6:631",
       sides: "two-sided-long-edge",
       fit: false,
+      auto: false,
     });
     expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer_fit).toBe(false);
     expect(await listed()).toBe(false);
@@ -1198,6 +1199,53 @@ describe("handleAlarmKeyPrinter (Refs ippoan/alc-app#1191)", () => {
       const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", fit }, headers), env);
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "invalid_fit" });
+      expect(kv._data[`alarmkey:${fingerprint}`]).toBe(before);
+    },
+  );
+
+  it("自動印刷: 未設定は false。true / false を保存して一覧に出る。省略すると今の値を変えない", async () => {
+    const { env, kv } = makeEnvWithKv();
+    const headers = await withOpCookieAndOrigin();
+    const fingerprint = await register(env, 90, headers);
+    const listed = async () => {
+      const list = await handleAlarmKeyList(getReq("/device/setup/alarm-keys", headers), env);
+      const keys = ((await list.json()) as { keys: Array<{ fingerprint: string; printer_auto: boolean }> }).keys;
+      return keys.find((k) => k.fingerprint === fingerprint)?.printer_auto;
+    };
+    expect(await listed()).toBe(false);
+
+    for (const auto of [true, false, true]) {
+      const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", auto }, headers), env);
+      expect(res.status, String(auto)).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, fingerprint, printer: "10.0.0.5:631", sides: "one-sided", fit: true, auto });
+      expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer_auto).toBe(auto);
+      expect(await listed()).toBe(auto);
+    }
+
+    // 省略 = 変えない (宛先と fit だけ書き換える)
+    const keep = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.6", fit: false }, headers), env);
+    expect(await keep.json()).toEqual({
+      ok: true,
+      fingerprint,
+      printer: "10.0.0.6:631",
+      sides: "one-sided",
+      fit: false,
+      auto: true,
+    });
+    expect(JSON.parse(kv._data[`alarmkey:${fingerprint}`]!).printer_auto).toBe(true);
+    expect(await listed()).toBe(true);
+  });
+
+  it.each([["文字列", "true"], ["数", 1], ["null", null], ["object", {}]])(
+    "★ auto が boolean でない (%s) → 400 invalid_auto で書かない",
+    async (_n, auto) => {
+      const { env, kv } = makeEnvWithKv();
+      const headers = await withOpCookieAndOrigin();
+      const fingerprint = await register(env, 91, headers);
+      const before = kv._data[`alarmkey:${fingerprint}`];
+      const res = await handleAlarmKeyPrinter(setPrinter({ fingerprint, printer: "10.0.0.5", auto }, headers), env);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_auto" });
       expect(kv._data[`alarmkey:${fingerprint}`]).toBe(before);
     },
   );
