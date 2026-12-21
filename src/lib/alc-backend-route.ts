@@ -728,6 +728,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 運行管理者の勤務割 (勤務の型の一覧・登録、1 件の更新・削除、日ごとの割り当て。Refs ippoan/alc-app#1196)
   { match: "exact", path: "/api/tenko/manager-shifts", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET", "POST"] } },
   { match: "pattern", pattern: /^\/api\/tenko\/manager-shifts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["PUT", "DELETE"], device: ["PUT", "DELETE"] } },
+  { match: "exact", path: "/api/tenko/manager-shift-groups", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
+  { match: "pattern", pattern: /^\/api\/tenko\/manager-shift-groups\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["PUT", "DELETE"], device: ["PUT", "DELETE"] } },
   { match: "exact", path: "/api/tenko/manager-roster", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   { match: "exact", path: "/api/tenko/offices", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET"] } },
   {

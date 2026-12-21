@@ -559,6 +559,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/tenko\/manager-shifts$/ },
   { method: "PUT", pattern: new RegExp(`^/api/tenko/manager-shifts/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/manager-shifts/${UUID_SEGMENT}$`) },
+  { method: "POST", pattern: /^\/api\/tenko\/manager-shift-groups$/ },
+  { method: "PUT", pattern: new RegExp(`^/api/tenko/manager-shift-groups/${UUID_SEGMENT}$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/tenko/manager-shift-groups/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: /^\/api\/tenko\/manager-roster$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-roster$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
