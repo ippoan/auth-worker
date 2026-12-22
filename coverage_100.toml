@@ -461,7 +461,12 @@ branches = true
 path = "src/lib/alc-tenant-forward.ts"
 branches = true
 
-# /device-notify と SmbIngestEntrypoint#notify が共有する宛先解決 (fail-closed) と送信。
+# timecard-pdf の見張り (ohishi-exp/smb-watch の workers/timecard-pdf-watch) 専用の通知の口。
+[[files]]
+path = "src/timecard-pdf-watch-entrypoint.ts"
+branches = true
+
+# /device-notify と SmbIngestEntrypoint#notify・TimecardPdfWatchEntrypoint#notify が共有する宛先解決 (fail-closed) と送信。
 [[files]]
 path = "src/lib/device-notify-send.ts"
 branches = true

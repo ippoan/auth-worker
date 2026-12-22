@@ -33,11 +33,7 @@ import {
   resolveKvTenant,
   type AlcRpcResult,
 } from "./lib/alc-tenant-forward";
-import {
-  MAX_NOTIFY_TEXT_LEN,
-  resolveNotifyRecipient,
-  sendDeviceNotify,
-} from "./lib/device-notify-send";
+import { notifyTargetRpc } from "./lib/device-notify-send";
 
 /** 取り込み先 tenant (UUID 文字列) を置く AUTH_CONFIG KV のキー。値はこの repo に入れない。 */
 const TENANT_KEY = "smb-ingest-tenant";
@@ -91,21 +87,6 @@ export class SmbIngestEntrypoint extends WorkerEntrypoint<Env> {
 
   /** smb Worker の実行結果を LINE WORKS へ流す (宛先は KV 固定)。 */
   async notify(text: string): Promise<AlcRpcResult> {
-    if (typeof text !== "string" || text.length === 0) return alcRpcError(400, "text required");
-    if (text.length > MAX_NOTIFY_TEXT_LEN) {
-      return alcRpcError(400, `text は ${MAX_NOTIFY_TEXT_LEN} 文字以内`);
-    }
-
-    const recipientId = await resolveNotifyRecipient(this.env, NOTIFY_KEY);
-    if (!recipientId) return alcRpcError(503, "recipient_unset");
-
-    const res = await sendDeviceNotify(this.env, recipientId, text, {
-      event: "smb_ingest_notify_upstream_failed",
-    });
-    return {
-      status: res.status,
-      body: await res.text(),
-      contentType: res.headers.get("content-type"),
-    };
+    return notifyTargetRpc(this.env, NOTIFY_KEY, text, "smb_ingest_notify_upstream_failed");
   }
 }
