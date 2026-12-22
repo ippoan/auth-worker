@@ -2911,10 +2911,11 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
     "/api/dtako-logs/current/select",
     "/api/dtako-logs/by-date",
     "/api/dtako-logs/by-date-range",
+    "/api/dtako-logs/added",
   ];
   /**
    * 運行管理者席 (device-tenko-manager) の読み取り専用の画面が呼ぶ GET。端末用にも回す (device-data-proxy の TENKO_MANAGER_ROUTES が
-   * 通すのは乗務員と日別の一覧の 2 本と、運行の一覧と位置のログの読み取り 2 口。後の 3 口は点呼簿 (Excel) が読む。Refs ippoan/alc-app#1214)
+   * 通すのは乗務員と日別の一覧の 2 本と、運行の一覧と位置のログの読み取り 3 口。後の 4 口は点呼簿 (Excel) が読む。Refs ippoan/alc-app#1214)
    */
   const MANAGER_SEAT_READS = [
     "/api/drivers",
@@ -2923,6 +2924,7 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
     "/api/operations",
     "/api/dtako-logs/current",
     "/api/dtako-logs/by-date-range",
+    "/api/dtako-logs/added",
   ];
 
   it("画面の口は画面用だけ、internal/operations は内部用だけ、scraper/history は画面用・RPC・端末用", () => {
@@ -3096,9 +3098,10 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
     const SEAT_LOG_READS = [
       "/api/dtako-logs/by-date-range?start_date_time=2026-12-21T00:00:00&end_date_time=2026-12-22T00:00:00&vehicle_cd=101",
       "/api/dtako-logs/current?vehicle_cd=101",
+      "/api/dtako-logs/added?date=2026-12-21",
     ];
 
-    it("席の鍵の GET current・by-date-range は ALC_DTAKO に届き、クエリが残る", async () => {
+    it("席の鍵の GET current・by-date-range・added は ALC_DTAKO に届き、クエリが残る", async () => {
       const { dtako, cloudRun, env } = setup();
       for (const path of SEAT_LOG_READS) {
         const res = await handleDeviceDataProxy(await seatReq(path, "GET"), env);
@@ -3124,6 +3127,8 @@ describe("画面向けの読み取りと分類の更新 → ALC_DTAKO binding (W
         ["GET", "/api/dtako-logs/by-date?date=2026-12-21"],
         ["POST", "/api/dtako-logs/bulk"],
         ["GET", "/api/dtako-logs/by-date-range/x"],
+        ["POST", "/api/dtako-logs/added"],
+        ["GET", "/api/dtako-logs/added/x"],
       ] as const) {
         const res = await handleDeviceDataProxy(await seatReq(path, method), env);
         expect(res.status, `${method} ${path}`).toBe(403);

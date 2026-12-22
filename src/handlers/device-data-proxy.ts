@@ -573,9 +573,10 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/tenko\/manager-roster$/ },
   // 運行の一覧 (alc-dtako。クエリ date_from・date_to・page・per_page は pattern の外)。点呼簿 (Excel) が運行の時間帯で車両の行を決めるため (Refs ippoan/alc-app#1214)
   { method: "GET", pattern: /^\/api\/operations$/ },
-  // 位置のログの読み取り 2 口 (alc-dtako。クエリは pattern の外)。点呼簿 (Excel) の車両の行に動態を出すため (Refs ippoan/alc-app#1214)。current/select・by-date・bulk は開けない
+  // 位置のログの読み取り 3 口 (alc-dtako。クエリは pattern の外)。点呼簿 (Excel) の車両の行に動態を出すため (Refs ippoan/alc-app#1214)。current/select・by-date・bulk は開けない
   { method: "GET", pattern: /^\/api\/dtako-logs\/by-date-range$/ },
   { method: "GET", pattern: /^\/api\/dtako-logs\/current$/ },
+  { method: "GET", pattern: /^\/api\/dtako-logs\/added$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-roster$/ },
   // 運行管理者の点呼タブ (alc-app の `HubMeasurementsViewer.vue`。管理画面と同じ点呼の表) の一覧 (GET だけ。取り込みは開けない)
   { method: "GET", pattern: /^\/api\/hub\/measurements$/ },

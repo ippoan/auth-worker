@@ -1306,9 +1306,10 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/tenko/manager-roster" },
     // 運行の一覧 (点呼簿 (Excel) が運行の時間帯で車両の行を決める。Refs ippoan/alc-app#1214)
     { method: "GET", path: "/api/operations" },
-    // 位置のログの読み取り 2 口 (点呼簿 (Excel) の車両の行に動態を出す。Refs ippoan/alc-app#1214)
+    // 位置のログの読み取り 3 口 (点呼簿 (Excel) の車両の行に動態を出す。Refs ippoan/alc-app#1214)
     { method: "GET", path: "/api/dtako-logs/by-date-range" },
     { method: "GET", path: "/api/dtako-logs/current" },
+    { method: "GET", path: "/api/dtako-logs/added" },
     // 運行管理者の点呼タブの表 (管理画面と同じ点呼の表。一覧の GET だけ)
     { method: "GET", path: "/api/hub/measurements" },
   ];
