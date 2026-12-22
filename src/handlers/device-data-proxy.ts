@@ -274,10 +274,18 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
  * 点呼の設定 (`GET /api/tenko/settings`、Refs yhonda-ohishi-alc/alc-app#676): 企業設定「体温・血圧が許容幅外のときの動き」
  * (中断 / 自動で遠隔点呼へ / 取り消し) をキオスクが読み、中断の画面のボタンを出し分ける。**読むだけ** — 設定の変更
  * (`PUT /api/tenko/settings`) は運行管理者席の鍵 (`TENKO_MANAGER_ROUTES`) だけに残す。
+ *
+ * 携帯で点呼 (Refs ippoan/alc-app#1237): 点呼端末が電波で出す値 (`GET /api/phone-tenko/values`) と、机に置いた携帯の答えの
+ * 検算 (`POST /api/phone-tenko/verify`)。検算は署名の合った答えにだけ、鍵のテナントの社員の id・名前・免許証の番号を返す
+ * (どれも `GET /api/employees` で既に見える)。**この 2 本だけ・キオスクの鍵だけ** — 携帯の登録の口 (`/api/employee-phones…`) は
+ * どの端末の鍵にも開けない。
  */
 const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/employees$/ },
   { method: "POST", pattern: /^\/api\/employees\/inspection$/ },
+  // 携帯で点呼 (上の doc)
+  { method: "GET", pattern: /^\/api\/phone-tenko\/values$/ },
+  { method: "POST", pattern: /^\/api\/phone-tenko\/verify$/ },
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/employees\/face-data$/ },

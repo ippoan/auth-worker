@@ -26,6 +26,7 @@ import {
   DEVICE_ROLE_CARINS_READER,
   DEVICE_ROLE_KIOSK,
   DEVICE_ROLE_TENKO_MANAGER,
+  DEVICE_ROLES,
 } from "../../src/lib/device";
 import { internalAuthToken } from "../../src/lib/alc-internal";
 import { sendDeviceNotify } from "../../src/lib/device-notify-send";
@@ -4215,5 +4216,124 @@ describe("日報・ETC利用明細書の PDF → ALC_DTAKO binding (Refs ippoan/
       }
     }
     expect(dtako.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/alc-app#1237)", () => {
+  const ID = "0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
+  type Proxy = "browser" | "internal" | "device" | "admin" | "rpc";
+  /** [path, method, 通す唯一の proxy] */
+  const ROWS: ReadonlyArray<[string, string, Proxy]> = [
+    ["/api/employee-phones/register-codes", "POST", "browser"],
+    ["/api/employee-phones", "GET", "browser"],
+    [`/api/employee-phones/${ID}`, "DELETE", "browser"],
+    ["/api/employee-phones/claim", "POST", "internal"],
+    ["/api/employee-phones/unregister", "POST", "internal"],
+    ["/api/phone-tenko/values", "GET", "device"],
+    ["/api/phone-tenko/verify", "POST", "device"],
+  ];
+
+  function setupPeople() {
+    const people = makeBinding();
+    return { people, ...setup({ ALC_PEOPLE: people as unknown as Fetcher }) };
+  }
+
+  async function deviceReq(path: string, method: string, role: string, headers: Record<string, string> = {}) {
+    const token = await signTestJwt({ sub: "device-1", tenant_id: TENANT, role }, TEST_JWT_SECRET);
+    return new Request(`https://auth.test.example/device-data-proxy${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...headers },
+      body: method === "GET" ? undefined : "{}",
+    });
+  }
+
+  it("口ごとに、決めた proxy と method の 1 組だけが binding を引く", () => {
+    const { people, env } = setupPeople();
+    for (const [path, method, only] of ROWS) {
+      for (const proxy of ["browser", "internal", "device", "admin", "rpc"] as const) {
+        for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+          const want = proxy === only && m === method ? { fetcher: people, host: "alc-people" } : null;
+          expect(resolveAlcBinding(path, env, proxy, m), `${proxy} ${m} ${path}`).toEqual(want);
+        }
+      }
+    }
+    for (const near of ["/api/employee-phones/", "/api/employee-phones/not-a-uuid", `/api/employee-phones/${ID}/x`, "/api/employee-phonesx", "/api/phone-tenko", "/api/phone-tenko/values/x"]) {
+      for (const proxy of ["browser", "internal", "device"] as const) {
+        for (const m of ["GET", "POST", "DELETE"]) {
+          expect(resolveAlcBinding(near, env, proxy, m), `${proxy} ${m} ${near}`).toBeNull();
+        }
+      }
+    }
+  });
+
+  it("画面用: 管理者の 3 本だけが届き、役割は JWT のものになる。値・検算・会社なしの 2 本は 404", async () => {
+    const { people, env } = setupPeople();
+    for (const [path, method, only] of ROWS) {
+      people.fetch.mockClear();
+      const res = await handleAlcProxy(
+        alcReq(`/alc-proxy${path}`, { method, headers: { "X-User-Role": "spoofed" }, body: method === "POST" ? "{}" : undefined }),
+        env,
+      );
+      expect(res.status, `${method} ${path}`).toBe(only === "browser" ? 200 : 404);
+      expect(people.fetch).toHaveBeenCalledTimes(only === "browser" ? 1 : 0);
+      if (only !== "browser") continue;
+      const [url, init] = people.fetch.mock.calls[0]!;
+      expect(url).toBe(`https://alc-people${path}`);
+      const headers = init!.headers as Record<string, string>;
+      expect(headers["X-User-Role"]).toBeDefined();
+      expect(headers["X-User-Role"]).not.toBe("spoofed");
+    }
+  });
+
+  it("端末用: キオスクの鍵の値と検算だけが届く。登録の口はどの端末の鍵でも、値と検算はほかの鍵では 403", async () => {
+    const { people, env } = setupPeople();
+    for (const role of DEVICE_ROLES) {
+      for (const [path, method, only] of ROWS) {
+        people.fetch.mockClear();
+        const res = await handleDeviceDataProxy(await deviceReq(path, method, role, { "X-User-Role": "admin" }), env);
+        const ok = role === DEVICE_ROLE_KIOSK && only === "device";
+        expect(res.status, `${role} ${method} ${path}`).toBe(ok ? 200 : 403);
+        expect(people.fetch).toHaveBeenCalledTimes(ok ? 1 : 0);
+        if (!ok) continue;
+        const [url, init] = people.fetch.mock.calls[0]!;
+        expect(url).toBe(`https://alc-people${path}`);
+        const headers = init!.headers as Record<string, string>;
+        expect(headers["X-Tenant-ID"]).toBe(TENANT);
+        // 端末の鍵の要求に管理者の役割は付かない
+        expect(headers["X-User-Role"]).toBeUndefined();
+      }
+    }
+    for (const [path, method] of [["/api/phone-tenko/values", "POST"], ["/api/phone-tenko/verify", "GET"], ["/api/phone-tenko/x", "GET"]] as const) {
+      const res = await handleDeviceDataProxy(await deviceReq(path, method, DEVICE_ROLE_KIOSK), env);
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+  });
+
+  it("内部用: claim と unregister の POST だけが届き、tenant と役割は渡さない。ほかは 403", async () => {
+    const { people, env } = setupPeople();
+    for (const [path, method, only] of ROWS) {
+      people.fetch.mockClear();
+      const req = new Request(`https://auth.test.example/alc-internal-proxy${path}`, {
+        method,
+        headers: {
+          "X-Alc-Proxy-Secret": PROXY_SECRET,
+          "X-Tenant-ID": TENANT,
+          "X-User-Role": "admin",
+          "content-type": "application/json",
+        },
+        body: method === "POST" ? "{}" : undefined,
+      });
+      const res = await handleAlcInternalProxy(req, env);
+      expect(res.status, `${method} ${path}`).toBe(only === "internal" ? 200 : 403);
+      expect(people.fetch).toHaveBeenCalledTimes(only === "internal" ? 1 : 0);
+      if (only !== "internal") continue;
+      const [url, init] = people.fetch.mock.calls[0]!;
+      expect(url).toBe(`https://alc-people${path}`);
+      expect(init!.headers).toEqual({ "Content-Type": "application/json" });
+    }
+    const get = new Request("https://auth.test.example/alc-internal-proxy/api/employee-phones/claim", {
+      headers: { "X-Alc-Proxy-Secret": PROXY_SECRET },
+    });
+    expect((await handleAlcInternalProxy(get, env)).status).toBe(404);
   });
 });
