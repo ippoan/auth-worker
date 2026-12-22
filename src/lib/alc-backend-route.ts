@@ -510,6 +510,22 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "prefix", path: "/api/maintenance/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },
   { match: "prefix", path: "/api/timecard/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
   { match: "prefix", path: "/api/employees/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
+  // 携帯で点呼 (Refs ippoan/alc-app#1237)。口ごとに proxy と method を 1 つに絞る (prefix にしない):
+  // 管理者の 3 本 = 画面用 (役割は worker が見る) / 会社なしの 2 本 = 内部用の public-ingest / 値と検算 = キオスクの鍵
+  { match: "exact", path: "/api/employee-phones", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser"], methods: { browser: ["GET"] } },
+  { match: "exact", path: "/api/employee-phones/register-codes", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser"], methods: { browser: ["POST"] } },
+  {
+    match: "pattern",
+    pattern: /^\/api\/employee-phones\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    binding: "ALC_PEOPLE",
+    host: "alc-people",
+    proxies: ["browser"],
+    methods: { browser: ["DELETE"] },
+  },
+  { match: "exact", path: "/api/employee-phones/claim", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["internal"], methods: { internal: ["POST"] } },
+  { match: "exact", path: "/api/employee-phones/unregister", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["internal"], methods: { internal: ["POST"] } },
+  { match: "exact", path: "/api/phone-tenko/values", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["device"], methods: { device: ["GET"] } },
+  { match: "exact", path: "/api/phone-tenko/verify", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["device"], methods: { device: ["POST"] } },
   // 端末の測定・打刻 (W6a)。取り込みは内部用の POST、一覧は画面用・RPC の GET。
   // 一覧の GET は端末の鍵にも (運行管理者の点呼タブ = 管理画面と同じ点呼の表を席の鍵で読む。device-data-proxy の許可表と対)
   {

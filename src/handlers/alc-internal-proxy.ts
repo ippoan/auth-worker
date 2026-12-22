@@ -106,6 +106,10 @@ function classifyInternalPath(path: string): InternalPathClass | null {
   if (path === "/api/devices/register/claim") return "public-ingest"; // AlcoholChecker 端末登録 (pairing 前)
   if (path === "/api/devices/fcm-dismiss-test") return "public-ingest"; // FCM dismiss test (device_id lookup)
   if (path === "/api/devices/re-pair") return "public-ingest"; // kiosk 端末 re-pair (再認証、rust-alc-api#495)
+  // 携帯で点呼 (Refs ippoan/alc-app#1237)。会社は 1 回限りのコード / 携帯の鍵の署名から alc-people-worker が決める。
+  // 登録のほかの口 (コードの発行・一覧・削除 = 管理者) と値・検算 (キオスクの鍵) は載せない
+  if (path === "/api/employee-phones/claim") return "public-ingest"; // 本人の携帯の登録
+  if (path === "/api/employee-phones/unregister") return "public-ingest"; // 本人による登録の削除
 
   // ── internal-secret: rust が X-Internal-Secret (FCM_INTERNAL_SECRET) で自前認証する dev 経路 ──
   if (path === "/api/devices/trigger-update-dev") return "internal-secret"; // CI/dev OTA push
