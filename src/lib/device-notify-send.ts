@@ -1,6 +1,6 @@
 /**
  * 無人デバイス向け LINE WORKS 通知の共通部分 — `/device-notify` (device JWT) と
- * `SmbIngestEntrypoint#notify` (service binding RPC) の両方から使う。
+ * service binding RPC (`SmbIngestEntrypoint#notify`・`TimecardPdfWatchEntrypoint#notify`) の両方から使う。
  *
  *   - 宛先の解決: AUTH_CONFIG KV の `device-notify-targets` (`key → recipient_id`)。
  *     fail-closed (未設定 / 壊れた JSON / key 未登録 → `null`)
@@ -16,6 +16,7 @@
  */
 import type { Env } from "../index";
 import { forwardViaAlcBinding, resolveAlcBinding } from "./alc-backend-route";
+import { alcRpcError, type AlcRpcResult } from "./alc-tenant-forward";
 
 /** alc-lineworks の送信の口 (`/alc-internal-proxy` と同じ path)。 */
 const SEND_PATH = "/api/internal/lineworks/send";
@@ -91,6 +92,32 @@ export async function sendDeviceNotify(
   }
 
   return upstream;
+}
+
+/**
+ * service binding RPC の `notify(text)` の本体。宛先は呼び手の entrypoint が固定した `key` で引く
+ * (RPC の引数で受け取らないこと)。失敗は throw せず `{status, body, contentType}` で返す。
+ */
+export async function notifyTargetRpc(
+  env: Env,
+  key: string,
+  text: unknown,
+  event: string,
+): Promise<AlcRpcResult> {
+  if (typeof text !== "string" || text.length === 0) return alcRpcError(400, "text required");
+  if (text.length > MAX_NOTIFY_TEXT_LEN) {
+    return alcRpcError(400, `text は ${MAX_NOTIFY_TEXT_LEN} 文字以内`);
+  }
+
+  const recipientId = await resolveNotifyRecipient(env, key);
+  if (!recipientId) return alcRpcError(503, "recipient_unset");
+
+  const res = await sendDeviceNotify(env, recipientId, text, { event });
+  return {
+    status: res.status,
+    body: await res.text(),
+    contentType: res.headers.get("content-type"),
+  };
 }
 
 /** binding があれば binding へ。無ければ null。 */
