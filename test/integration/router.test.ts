@@ -222,6 +222,9 @@ vi.mock("../../src/handlers/device-pair", () => ({
 vi.mock("../../src/handlers/device-phone-share-token", () => ({
   handleDevicePhoneShareToken: vi.fn(() => new Response("device-phone-share-token")),
 }));
+vi.mock("../../src/handlers/device-phone-support-token", () => ({
+  handleDevicePhoneSupportToken: vi.fn(() => new Response("device-phone-support-token")),
+}));
 vi.mock("../../src/handlers/device-claim-ticket", () => ({
   handleDeviceClaimTicket: vi.fn(() => new Response("device-claim-ticket")),
 }));
@@ -755,6 +758,12 @@ describe("Router (index.ts)", () => {
     const req = new Request("https://auth.ippoan.org/device/phone-share-token", { method: "POST" });
     const res = await worker.fetch(req, env);
     expect(await res.text()).toBe("device-phone-share-token");
+  });
+
+  it("POST /device/phone-support-token → device-phone-support-token", async () => {
+    const req = new Request("https://auth.ippoan.org/device/phone-support-token", { method: "POST" });
+    const res = await worker.fetch(req, env);
+    expect(await res.text()).toBe("device-phone-support-token");
   });
 
   // --- Refs #551: 警告デバイスの署名で短命の端末 JWT を返す口 ---
