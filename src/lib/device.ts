@@ -209,6 +209,13 @@ export const DEVICE_ROLE_BP_STATION = "device-bp-station";
 export const DEVICE_ROLE_CAM_HOST = "device-cam-host";
 
 /**
+ * 「スマホの画面を共有」の一時鍵の role (`handlers/device-phone-share-token.ts`)。機体の USB を抜いて会社の携帯を
+ * つなぐ間だけ使う。通せるのは、つないだ 1 台の台帳・記録の口と、システム管理者に見せる画面共有の部屋だけ。
+ * 上と同じ理由で `DEVICE_ROLES` に入れていない
+ */
+export const DEVICE_ROLE_PHONE_SHARE = "device-phone-share";
+
+/**
  * CoreS3 が測定の記録を機体の鍵の ID で残すための証明の role。`/device/alarm-token` に用途
  * `hub-record` で、CoreS3 自身の鍵 (用途 `kiosk`) の署名を出して取る。cf-alc-recorder が WS 接続の
  * `X-Machine-Token` で受け、sub (`alarm:<fp>`) を `hub_measurements.device_id` に使う。

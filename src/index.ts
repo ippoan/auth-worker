@@ -103,6 +103,7 @@ import {
 } from "./handlers/device-pair";
 import { handleBrowserDevicesPage, handleBrowserDeviceRevoke } from "./handlers/browser-devices";
 import { handleDeviceClaimTicket } from "./handlers/device-claim-ticket";
+import { handleDevicePhoneShareToken } from "./handlers/device-phone-share-token";
 import {
   handleDeviceSetupPage,
   handleDeviceSetupPair,
@@ -1227,6 +1228,9 @@ export default {
           // /device/pair/token でそのまま引き換えられる (= 管理者ログイン不要の端末登録)。
           case "/device/claim-ticket":
             return await handleDeviceClaimTicket(request, env);
+          // 機体の JWT → 「スマホの画面を共有」の一時鍵 (USB の口を携帯に譲る間だけ使う)
+          case "/device/phone-share-token":
+            return await handleDevicePhoneShareToken(request, env);
           // Rich Menu API
           case "/api/richmenu/list":
             return await handleRichMenuList(request, env);

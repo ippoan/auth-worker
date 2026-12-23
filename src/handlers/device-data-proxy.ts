@@ -45,6 +45,7 @@ import {
   DEVICE_ROLE_TENKO_MANAGER,
   DEVICE_ROLE_BP_STATION,
   DEVICE_ROLE_CAM_HOST,
+  DEVICE_ROLE_PHONE_SHARE,
 } from "../lib/device";
 import { getAlarmKeyRecord, type PrinterProtocol, type PrinterSides } from "./alarm-key";
 
@@ -92,6 +93,13 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
   // upload」に blast radius を限定する前提)。
   [DEVICE_ROLE]: new Set(["/api/files"]),
 };
+
+/** 「スマホの画面を共有」が使う口: つないだ携帯 1 台の台帳と記録。一時鍵 (`device-phone-share`) に通すのはこれだけ */
+const PHONE_SHARE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
+  { method: "POST", pattern: /^\/api\/company-phones$/ },
+  { method: "GET", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
+  { method: "POST", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
+];
 
 /**
  * `device-kiosk` role (alc-app キオスク端末) 専用の method + path 許可表
@@ -354,9 +362,7 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/carrying-items$/ },
   { method: "GET", pattern: /^\/api\/devices\/settings\/[^/]+$/ },
   // 会社の携帯を USB でつないで設定する画面の記録。つないだ 1 台だけ (一覧の GET は開けない)
-  { method: "POST", pattern: /^\/api\/company-phones$/ },
-  { method: "GET", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
-  { method: "POST", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
+  ...PHONE_SHARE_ROUTES,
   { method: "PUT", pattern: /^\/api\/devices\/update-last-login$/ },
   { method: "GET", pattern: /^\/api\/tenko\/driver-info\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/tenko\/dashboard$/ },
@@ -839,6 +845,7 @@ const METHOD_ROUTE_TABLES: ReadonlyMap<string, ReadonlyArray<{ method: string; p
     [DEVICE_ROLE_TENKO_MANAGER, TENKO_MANAGER_ROUTES],
     [DEVICE_ROLE_BP_STATION, BP_STATION_ROUTES],
     [DEVICE_ROLE_CAM_HOST, CAM_HOST_ROUTES],
+    [DEVICE_ROLE_PHONE_SHARE, PHONE_SHARE_ROUTES],
   ]);
 
 /** 認証ログを預けてよいテナントの一覧 (UUID 文字列の JSON 配列) を置く AUTH_CONFIG KV の key。値は repo に書かない。 */
