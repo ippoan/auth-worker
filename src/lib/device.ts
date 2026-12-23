@@ -236,6 +236,13 @@ export const DEVICE_ROLE_HUB_RECORD = "device-hub-record";
  */
 export const DEVICE_ROLE_BROWSER = "device-browser";
 
+/**
+ * 会社の携帯の「遠隔サポート」アプリ (ippoan/AlcoholChecker の `:remote`) 用 role。`/device/pair/start` で登録し、
+ * システム管理者が承認する。できるのは、自分の画面をシステム管理者に見せること (signaling の `screen-sys-` は
+ * `device-` の role を受ける) だけ。**device-data-proxy の表には入れない**
+ */
+export const DEVICE_ROLE_PHONE_REMOTE = "device-phone-remote";
+
 /** pairing / credential 発行で受理する device role の allowlist。 */
 export const DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE,
@@ -249,6 +256,7 @@ export const DEVICE_ROLES: ReadonlySet<string> = new Set([
   DEVICE_ROLE_GATEWAY,
   DEVICE_ROLE_TIMECARD,
   DEVICE_ROLE_BROWSER,
+  DEVICE_ROLE_PHONE_REMOTE,
 ]);
 
 /** `/device/hub-token` を mint できる role (拠点デバイスの相互認証、Refs #406)。 */
