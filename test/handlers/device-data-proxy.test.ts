@@ -496,6 +496,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     { method: "PUT", path: "/api/tenko/sessions/s-1/daily-inspection" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/instruction-confirm" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/report" },
+    { method: "POST", path: "/api/company-phones" },
+    { method: "GET", path: "/api/company-phones/33333333-3333-3333-3333-333333333333/events" },
+    { method: "POST", path: "/api/company-phones/33333333-3333-3333-3333-333333333333/events" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/carrying-items" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/vehicle" },
     { method: "GET", path: "/api/tenko/sessions/s-1/vehicle-candidates" },
@@ -632,6 +635,8 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
       { method: "PUT", path: "/api/tenko/sheet-runs" },
       { method: "POST", path: "/api/tenko/sessions/22222222-2222-2222-2222-222222222222/close-interrupted" },
+      // 会社の携帯の一覧 (電話番号が並ぶ) は端末に開けない
+      { method: "GET", path: "/api/company-phones" },
       { method: "PUT", path: "/api/carrying-items/c-1" },
       { method: "GET", path: "/api/employees/emp-1/license" },
       { method: "GET", path: "/api/car-inspections/current" },
