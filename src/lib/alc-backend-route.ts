@@ -511,10 +511,10 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "prefix", path: "/api/maintenance/", binding: "ALC_CARINS", host: "alc-carins", proxies: ["browser"] },
   { match: "prefix", path: "/api/timecard/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
   { match: "prefix", path: "/api/employees/", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device", "rpc"] },
-  // 携帯で点呼 (Refs ippoan/alc-app#1237)。口ごとに proxy と method を 1 つに絞る (prefix にしない):
-  // 管理者の 3 本 = 画面用 (役割は worker が見る) / 会社なしの 2 本 = 内部用の public-ingest / 値と検算 = キオスクの鍵
+  // 携帯で点呼 (Refs ippoan/alc-app#1237)。口ごとに proxy と method を絞る (prefix にしない):
+  // 管理者の 3 本 = 画面用 (役割は worker が見る。登録のコードだけはキオスクの鍵にも) / 会社なしの 2 本 = 内部用の public-ingest / 値と検算 = キオスクの鍵
   { match: "exact", path: "/api/employee-phones", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser"], methods: { browser: ["GET"] } },
-  { match: "exact", path: "/api/employee-phones/register-codes", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser"], methods: { browser: ["POST"] } },
+  { match: "exact", path: "/api/employee-phones/register-codes", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   {
     match: "pattern",
     pattern: /^\/api\/employee-phones\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
