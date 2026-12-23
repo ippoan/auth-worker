@@ -602,6 +602,17 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     host: "alc-devices",
     proxies: ["browser"],
   },
+  // 会社の携帯の台帳と対処の記録 (alc-app の「スマホの画面を共有」)。一覧 (電話番号が並ぶ) は画面用だけ。
+  // キオスクの鍵には、つないだ 1 台を書く・その 1 台の記録を読み書きする口だけを開ける
+  { match: "exact", path: "/api/company-phones", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["POST"] } },
+  {
+    match: "pattern",
+    pattern: /^\/api\/company-phones\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/events$/i,
+    binding: "ALC_DEVICES",
+    host: "alc-devices",
+    proxies: ["browser", "device"],
+    methods: { browser: ["GET", "POST"], device: ["GET", "POST"] },
+  },
   // FCM で端末に送る口と着信の設定 (W6b-c)。画面用 4 口と内部用 (public-ingest) の dismiss の試し送り
   {
     match: "pattern",

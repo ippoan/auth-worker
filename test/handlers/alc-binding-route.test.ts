@@ -4228,6 +4228,30 @@ describe("日報・ETC利用明細書の PDF → ALC_DTAKO binding (Refs ippoan/
   });
 });
 
+describe("会社の携帯の台帳と対処の記録 → ALC_DEVICES binding", () => {
+  const ID = "0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
+  const LIST = "/api/company-phones";
+  const EVENTS = `/api/company-phones/${ID}/events`;
+  /** 通す組 (これ以外は全部 null) */
+  const OPEN = new Set([
+    `browser GET ${LIST}`, `browser POST ${LIST}`, `device POST ${LIST}`,
+    `browser GET ${EVENTS}`, `browser POST ${EVENTS}`, `device GET ${EVENTS}`, `device POST ${EVENTS}`,
+  ]);
+
+  it("★ 電話番号の並ぶ一覧は画面用だけ。端末には 1 台ぶんの口だけを開ける", () => {
+    const devices = makeBinding();
+    const { env } = setup({ ALC_DEVICES: devices as unknown as Fetcher });
+    for (const path of [LIST, EVENTS, `${LIST}/`, `${LIST}/${ID}`, `${LIST}/x/events`, `${EVENTS}/x`]) {
+      for (const proxy of ["browser", "internal", "device", "admin", "rpc"] as const) {
+        for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+          const want = OPEN.has(`${proxy} ${m} ${path}`) ? { fetcher: devices, host: "alc-devices" } : null;
+          expect(resolveAlcBinding(path, env, proxy, m), `${proxy} ${m} ${path}`).toEqual(want);
+        }
+      }
+    }
+  });
+});
+
 describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/alc-app#1237)", () => {
   const ID = "0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
   type Proxy = "browser" | "internal" | "device" | "admin" | "rpc";

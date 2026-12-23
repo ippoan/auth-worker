@@ -353,6 +353,10 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/tenko\/equipment-failures$/ },
   { method: "GET", pattern: /^\/api\/carrying-items$/ },
   { method: "GET", pattern: /^\/api\/devices\/settings\/[^/]+$/ },
+  // 会社の携帯を USB でつないで設定する画面の記録。つないだ 1 台だけ (一覧の GET は開けない)
+  { method: "POST", pattern: /^\/api\/company-phones$/ },
+  { method: "GET", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
+  { method: "POST", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
   { method: "PUT", pattern: /^\/api\/devices\/update-last-login$/ },
   { method: "GET", pattern: /^\/api\/tenko\/driver-info\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/tenko\/dashboard$/ },
