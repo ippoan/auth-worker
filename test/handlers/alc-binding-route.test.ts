@@ -4255,9 +4255,11 @@ describe("会社の携帯の台帳と対処の記録 → ALC_DEVICES binding", (
 describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/alc-app#1237)", () => {
   const ID = "0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
   type Proxy = "browser" | "internal" | "device" | "admin" | "rpc";
-  /** [path, method, 通す唯一の proxy] */
+  /** キオスクの鍵にも開ける、管理者の口 */
+  const CODES = "/api/employee-phones/register-codes";
+  /** [path, method, 通す proxy ({@link CODES} だけは device にも)] */
   const ROWS: ReadonlyArray<[string, string, Proxy]> = [
-    ["/api/employee-phones/register-codes", "POST", "browser"],
+    [CODES, "POST", "browser"],
     ["/api/employee-phones", "GET", "browser"],
     [`/api/employee-phones/${ID}`, "DELETE", "browser"],
     ["/api/employee-phones/claim", "POST", "internal"],
@@ -4280,12 +4282,12 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
     });
   }
 
-  it("口ごとに、決めた proxy と method の 1 組だけが binding を引く", () => {
+  it("口ごとに、決めた proxy と method だけが binding を引く", () => {
     const { people, env } = setupPeople();
     for (const [path, method, only] of ROWS) {
       for (const proxy of ["browser", "internal", "device", "admin", "rpc"] as const) {
         for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
-          const want = proxy === only && m === method ? { fetcher: people, host: "alc-people" } : null;
+          const want = (proxy === only || (path === CODES && proxy === "device")) && m === method ? { fetcher: people, host: "alc-people" } : null;
           expect(resolveAlcBinding(path, env, proxy, m), `${proxy} ${m} ${path}`).toEqual(want);
         }
       }
@@ -4318,13 +4320,13 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
     }
   });
 
-  it("端末用: キオスクの鍵の値と検算だけが届く。登録の口はどの端末の鍵でも、値と検算はほかの鍵では 403", async () => {
+  it("端末用: キオスクの鍵の値・検算・登録のコードだけが届く。携帯の一覧と削除はどの端末の鍵でも、ほかの鍵では全部 403", async () => {
     const { people, env } = setupPeople();
     for (const role of DEVICE_ROLES) {
       for (const [path, method, only] of ROWS) {
         people.fetch.mockClear();
         const res = await handleDeviceDataProxy(await deviceReq(path, method, role, { "X-User-Role": "admin" }), env);
-        const ok = role === DEVICE_ROLE_KIOSK && only === "device";
+        const ok = role === DEVICE_ROLE_KIOSK && (only === "device" || path === CODES);
         expect(res.status, `${role} ${method} ${path}`).toBe(ok ? 200 : 403);
         expect(people.fetch).toHaveBeenCalledTimes(ok ? 1 : 0);
         if (!ok) continue;
@@ -4332,6 +4334,7 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
         expect(url).toBe(`https://alc-people${path}`);
         const headers = init!.headers as Record<string, string>;
         expect(headers["X-Tenant-ID"]).toBe(TENANT);
+        expect(headers["X-Device-Role"]).toBe(DEVICE_ROLE_KIOSK);
         // 端末の鍵の要求に管理者の役割は付かない
         expect(headers["X-User-Role"]).toBeUndefined();
       }
