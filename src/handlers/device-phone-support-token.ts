@@ -9,38 +9,18 @@
  */
 import type { Env } from "../index";
 import { DEVICE_JWT_TTL_SECONDS, DEVICE_ROLE_PHONE_REMOTE, mintDeviceJwt } from "../lib/device";
-import { corsJsonResponse } from "../lib/errors";
+import { noStoreJson } from "../lib/errors";
+import { verifyPhoneProof } from "../lib/phone-proof";
 import { resolveSecret } from "../lib/secret";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function noStore(data: unknown, status = 200): Response {
-  const res = corsJsonResponse(data, status);
-  res.headers.set("Cache-Control", "no-store");
-  return res;
-}
-
 export async function handleDevicePhoneSupportToken(request: Request, env: Env): Promise<Response> {
-  if (!env.ALC_PEOPLE || !(await resolveSecret(env.JWT_SECRET))) return noStore({ error: "server_error" }, 503);
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const { tenant_id, phone_id, at, mac } = body ?? {};
-  if (typeof tenant_id !== "string" || !UUID.test(tenant_id) || typeof phone_id !== "string" || !UUID.test(phone_id)
-    || !Number.isSafeInteger(at) || typeof mac !== "string") {
-    return noStore({ error: "bad_request" }, 400);
-  }
-  const res = await env.ALC_PEOPLE.fetch("https://alc-people/api/employee-phones/support", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tenant_id, phone_id, at, mac }),
-  });
-  // 204 だけを通す。署名が違う・登録が無い (403) と、形が違う (400) は、どれも「登録の無い携帯」
-  if (res.status !== 204) {
-    return res.status >= 500 ? noStore({ error: "server_error" }, 503) : noStore({ error: "unauthorized" }, 401);
-  }
+  if (!(await resolveSecret(env.JWT_SECRET))) return noStoreJson({ error: "server_error" }, 503);
+  const phone = await verifyPhoneProof(request, env);
+  if (phone instanceof Response) return phone;
   const token = await mintDeviceJwt(
     env,
-    { device_id: `phone:${phone_id}`, tenant_id, role: DEVICE_ROLE_PHONE_REMOTE },
+    { device_id: `phone:${phone.phoneId}`, tenant_id: phone.tenantId, role: DEVICE_ROLE_PHONE_REMOTE },
     Math.floor(Date.now() / 1000),
   );
-  return noStore({ access_token: token, expires_in: DEVICE_JWT_TTL_SECONDS });
+  return noStoreJson({ access_token: token, expires_in: DEVICE_JWT_TTL_SECONDS });
 }

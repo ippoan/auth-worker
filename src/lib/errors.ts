@@ -19,6 +19,13 @@ export function corsJsonResponse(data: unknown, status = 200): Response {
   });
 }
 
+/** キャッシュさせない {@link corsJsonResponse} (鍵・個人の情報を返す口) */
+export function noStoreJson(data: unknown, status = 200): Response {
+  const res = corsJsonResponse(data, status);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
 /** CORS preflight response */
 export function corsPreflight(): Response {
   return new Response(null, { headers: CORS_HEADERS });

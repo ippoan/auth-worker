@@ -104,6 +104,7 @@ import {
 import { handleBrowserDevicesPage, handleBrowserDeviceRevoke } from "./handlers/browser-devices";
 import { handleDeviceClaimTicket } from "./handlers/device-claim-ticket";
 import { handleDevicePhoneShareToken } from "./handlers/device-phone-share-token";
+import { handleDevicePhoneContacts } from "./handlers/device-phone-contacts";
 import { handleDevicePhoneSupportToken } from "./handlers/device-phone-support-token";
 import {
   handleDeviceSetupPage,
@@ -1235,6 +1236,9 @@ export default {
           // 社員証の代わりに登録した携帯が、その登録だけで「サポートを受ける」の鍵を取る
           case "/device/phone-support-token":
             return await handleDevicePhoneSupportToken(request, env);
+          // 登録した携帯が、会社の連絡先 (名前・番号・LINE WORKS のログイン ID) を読む
+          case "/device/phone-contacts":
+            return await handleDevicePhoneContacts(request, env);
           // Rich Menu API
           case "/api/richmenu/list":
             return await handleRichMenuList(request, env);
