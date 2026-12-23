@@ -746,6 +746,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/tenko/measurement-marks/lookup", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   // 着信履歴に出す営業所の略称
   { match: "exact", path: "/api/tenko/office-short-names", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
+  // 点呼簿 (Excel) の振り分けの、日ごとの実行の記録 (Refs ippoan/alc-app#1214)
+  { match: "exact", path: "/api/tenko/sheet-runs", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   // 運行管理者の略称 (一覧と登録。Refs ippoan/alc-app#1196)
   { match: "exact", path: "/api/tenko/manager-short-names", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   // 運行管理者の勤務割 (勤務の型の一覧・登録、1 件の更新・削除、日ごとの割り当て。Refs ippoan/alc-app#1196)

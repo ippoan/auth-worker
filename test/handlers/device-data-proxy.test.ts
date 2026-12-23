@@ -630,6 +630,7 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       // 検知器の測定の印・車両は運行管理者席の鍵だけ
       { method: "PUT", path: "/api/tenko/measurement-marks" },
       { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
+      { method: "PUT", path: "/api/tenko/sheet-runs" },
       { method: "POST", path: "/api/tenko/sessions/22222222-2222-2222-2222-222222222222/close-interrupted" },
       { method: "PUT", path: "/api/carrying-items/c-1" },
       { method: "GET", path: "/api/employees/emp-1/license" },
@@ -1292,6 +1293,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
     { method: "GET", path: "/api/tenko/office-short-names" },
     { method: "PUT", path: "/api/tenko/office-short-names" },
+    { method: "GET", path: "/api/tenko/sheet-runs" },
+    { method: "PUT", path: "/api/tenko/sheet-runs" },
     { method: "GET", path: "/api/tenko/manager-short-names" },
     { method: "PUT", path: "/api/tenko/manager-short-names" },
     // 運行管理者の勤務割 (Refs ippoan/alc-app#1196)

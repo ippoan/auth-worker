@@ -559,6 +559,9 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 着信履歴に出す営業所の略称 (一覧と登録)
   { method: "GET", pattern: /^\/api\/tenko\/office-short-names$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/office-short-names$/ },
+  // 点呼簿 (Excel) の振り分けの、日ごとの実行の記録 (Refs ippoan/alc-app#1214)
+  { method: "GET", pattern: /^\/api\/tenko\/sheet-runs$/ },
+  { method: "PUT", pattern: /^\/api\/tenko\/sheet-runs$/ },
   // 運行管理者の略称 (一覧と登録。Refs ippoan/alc-app#1196)
   { method: "GET", pattern: /^\/api\/tenko\/manager-short-names$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-short-names$/ },
