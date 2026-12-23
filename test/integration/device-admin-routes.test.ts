@@ -75,6 +75,7 @@ const EXEMPT = [
   "/device/pair-internal",
   "/device/pair/start",
   "/device/pair/token",
+  "/device/phone-share-token",
   "/device/site/backfill",
   "/device/token",
 ];
