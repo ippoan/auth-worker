@@ -25,7 +25,7 @@ import {
   approvePairing,
   redeemPairing,
 } from "../lib/device-pair";
-import { DEVICE_ROLE_BROWSER, normalizeDeviceRole } from "../lib/device";
+import { DEVICE_ROLE_BROWSER, DEVICE_ROLE_PHONE_REMOTE, normalizeDeviceRole } from "../lib/device";
 import {
   BROWSER_PAIRING_TTL_SECONDS,
   notifyBrowserPairing,
@@ -141,7 +141,9 @@ button{font-size:1rem;padding:.6rem 1.2rem;border-radius:.4rem;border:0;cursor:p
 <p class="muted">${
     role === DEVICE_ROLE_BROWSER
       ? "承認すると、このブラウザ (プロファイル) が社内画面 (PWA) を開けるようになります。"
-      : "承認すると、このデバイスはあなたのテナントにアップロードできるようになります。"
+      : role === DEVICE_ROLE_PHONE_REMOTE
+        ? "承認すると、この携帯の人が共有を始めたときに、システム管理者が画面を見て操作できるようになります。"
+        : "承認すると、このデバイスはあなたのテナントにアップロードできるようになります。"
   }
 端末に表示されているコードと上のコードが一致することを確認してください。</p>
 <form method="post" action="${escapeHtml(issuer)}/device/pair/approve">

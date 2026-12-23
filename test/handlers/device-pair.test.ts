@@ -91,6 +91,23 @@ describe("handleDevicePairStart", () => {
 });
 
 describe("handleDevicePairApprovePage", () => {
+  it("遠隔サポートの携帯 (device-phone-remote) は、その種別のまま、できることを書いて承認を求める", async () => {
+    const env = makeEnv();
+    const started = await handleDevicePairStart(
+      postJson("/device/pair/start", { label: "遠隔サポート SHV43", role: "device-phone-remote" }),
+      env,
+    );
+    const { user_code } = (await started.json()) as Record<string, string>;
+    const res = await handleDevicePairApprovePage(
+      getReq(`/device/pair/approve?user_code=${user_code}`, await opCookie()),
+      env,
+    );
+    const html = await res.text();
+    expect(html).toContain("<code>device-phone-remote</code>");
+    expect(html).toContain("システム管理者が画面を見て操作できるようになります");
+    expect(html).not.toContain("アップロードできる");
+  });
+
   it("redirects to /login without a session cookie", async () => {
     const res = await handleDevicePairApprovePage(getReq("/device/pair/approve?user_code=AAAA-AAAA"), makeEnv());
     expect(res.status).toBe(302);
