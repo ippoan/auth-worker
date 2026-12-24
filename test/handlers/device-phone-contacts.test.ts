@@ -8,10 +8,10 @@ const TENANT = "11111111-1111-1111-1111-111111111111";
 const PROOF = { tenant_id: TENANT, phone_id: "22222222-2222-2222-2222-222222222222", at: 1_800_000_000, mac: "bWFj" };
 const CONTACTS = [{ name: "甲 太郎", login_id: "a@example.com", phones: ["09000000001"] }];
 
-function setup(people = 204, lineworks = 200) {
+function setup(people = 204, lineworks = 200, owner: string | null = null) {
   const lw = { fetch: vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(CONTACTS), { status: lineworks })) };
   const env = {
-    ALC_PEOPLE: { fetch: vi.fn(async () => new Response(null, { status: people })) },
+    ALC_PEOPLE: { fetch: vi.fn(async () => new Response(owner, { status: people })) },
     ALC_LINEWORKS: lw,
   } as unknown as Env;
   return { lw, env };
@@ -29,6 +29,12 @@ describe("handleDevicePhoneContacts", () => {
     expect(lw.fetch.mock.calls).toEqual([[
       "https://alc-lineworks/api/internal/lineworks/contacts", { headers: { "X-Tenant-ID": TENANT } },
     ]]);
+  });
+
+  it("持ち主の名前が返れば、連絡先に添える。★ 名前の無い 200 は通さない", async () => {
+    const get = (owner: string) => post(setup(200, 200, owner).env);
+    expect(await (await get(JSON.stringify({ name: "乙 花子" }))).json()).toEqual({ owner: { name: "乙 花子" }, contacts: CONTACTS });
+    for (const owner of ["{}", "x", '{"name":1}']) expect((await get(owner)).status, owner).toBe(401);
   });
 
   it("★ 登録の無い携帯・形の違う要求では、連絡先を引きもしない", async () => {
