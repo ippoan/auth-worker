@@ -40,7 +40,7 @@ describe("handleDevicePhoneSupportToken", () => {
     expect(JSON.parse(init.body as string)).toEqual(PROOF);
   });
 
-  it("★ 204 でなければ鍵を出さない", async () => {
+  it("★ 204 (か、持ち主の名前が入った 200) でなければ鍵を出さない", async () => {
     for (const [status, want] of [[200, 401], [400, 401], [403, 401], [500, 503], [503, 503]] as const) {
       const res = await post(setup(status).env, PROOF);
       expect(res.status, `${status}`).toBe(want);
