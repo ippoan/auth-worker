@@ -4257,9 +4257,12 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
   type Proxy = "browser" | "internal" | "device" | "admin" | "rpc";
   /** キオスクの鍵にも開ける、管理者の口 */
   const CODES = "/api/employee-phones/register-codes";
-  /** [path, method, 通す proxy ({@link CODES} だけは device にも)] */
+  /** 運行管理者席の鍵にも開ける、管理者の口 (見るだけ) */
+  const OVERVIEW = "/api/employee-phones/overview";
+  /** [path, method, 通す proxy ({@link CODES} と {@link OVERVIEW} だけは device にも)] */
   const ROWS: ReadonlyArray<[string, string, Proxy]> = [
     [CODES, "POST", "browser"],
+    [OVERVIEW, "GET", "browser"],
     ["/api/employee-phones", "GET", "browser"],
     [`/api/employee-phones/${ID}`, "DELETE", "browser"],
     ["/api/employee-phones/claim", "POST", "internal"],
@@ -4287,7 +4290,7 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
     for (const [path, method, only] of ROWS) {
       for (const proxy of ["browser", "internal", "device", "admin", "rpc"] as const) {
         for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
-          const want = (proxy === only || (path === CODES && proxy === "device")) && m === method ? { fetcher: people, host: "alc-people" } : null;
+          const want = (proxy === only || ((path === CODES || path === OVERVIEW) && proxy === "device")) && m === method ? { fetcher: people, host: "alc-people" } : null;
           expect(resolveAlcBinding(path, env, proxy, m), `${proxy} ${m} ${path}`).toEqual(want);
         }
       }
@@ -4301,7 +4304,7 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
     }
   });
 
-  it("画面用: 管理者の 3 本だけが届き、役割は JWT のものになる。値・検算・会社なしの 2 本は 404", async () => {
+  it("画面用: 管理者の 4 本だけが届き、役割は JWT のものになる。値・検算・会社なしの 2 本は 404", async () => {
     const { people, env } = setupPeople();
     for (const [path, method, only] of ROWS) {
       people.fetch.mockClear();
