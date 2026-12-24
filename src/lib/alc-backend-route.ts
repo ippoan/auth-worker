@@ -514,6 +514,8 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   // 携帯で点呼 (Refs ippoan/alc-app#1237)。口ごとに proxy と method を絞る (prefix にしない):
   // 管理者の 3 本 = 画面用 (役割は worker が見る。登録のコードだけはキオスクの鍵にも) / 会社なしの 2 本 = 内部用の public-ingest / 値と検算 = キオスクの鍵
   { match: "exact", path: "/api/employee-phones", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser"], methods: { browser: ["GET"] } },
+  // 全員分の一覧 (見るだけ) は、運行管理者席の鍵にも
+  { match: "exact", path: "/api/employee-phones/overview", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device"], methods: { browser: ["GET"], device: ["GET"] } },
   { match: "exact", path: "/api/employee-phones/register-codes", binding: "ALC_PEOPLE", host: "alc-people", proxies: ["browser", "device"], methods: { browser: ["POST"], device: ["POST"] } },
   {
     match: "pattern",

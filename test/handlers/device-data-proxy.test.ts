@@ -1279,6 +1279,8 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "POST", path: `/api/tenko/sessions/${MID}/interrupt` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/resume` },
     { method: "POST", path: `/api/tenko/sessions/${MID}/close-interrupted` },
+    // 登録済みの携帯の全員分 (見るだけ)
+    { method: "GET", path: "/api/employee-phones/overview" },
     // IT点呼の画面の遠隔点呼の試験が相手の営業所を選ぶ (一覧の GET だけ)
     { method: "GET", path: "/api/tenko/offices" },
     { method: "GET", path: "/api/tenko/phone-calls" },

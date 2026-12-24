@@ -539,6 +539,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/employees$/ },
   { method: "GET", pattern: new RegExp(`^/api/employees/${UUID_SEGMENT}$`) },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
+  // 登録済みの携帯の全員分 (名前・機種・アプリの状態。見るだけ。ユーザー決定 2026-12-24、Refs ippoan/alc-app#1250)
+  { method: "GET", pattern: /^\/api\/employee-phones\/overview$/ },
   // 席の画面の「指静脈の登録」が NFC で乗務員を決める (下の doc)
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   // 席の画面の「顔の登録」(alc-app#975、2026-12-13 ユーザー決定。上の doc)
