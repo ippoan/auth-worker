@@ -105,6 +105,7 @@ import { handleBrowserDevicesPage, handleBrowserDeviceRevoke } from "./handlers/
 import { handleDeviceClaimTicket } from "./handlers/device-claim-ticket";
 import { handleDevicePhoneShareToken } from "./handlers/device-phone-share-token";
 import { handleDevicePhoneContacts } from "./handlers/device-phone-contacts";
+import { handleDevicePhoneStatus } from "./handlers/device-phone-status";
 import { handleDevicePhoneSupportToken } from "./handlers/device-phone-support-token";
 import {
   handleDeviceSetupPage,
@@ -1239,6 +1240,9 @@ export default {
           // 登録した携帯が、会社の連絡先 (名前・番号・LINE WORKS のログイン ID) を読む
           case "/device/phone-contacts":
             return await handleDevicePhoneContacts(request, env);
+          // 登録した携帯が、アプリを開いたときに自分の状態を知らせる
+          case "/device/phone-status":
+            return await handleDevicePhoneStatus(request, env);
           // Rich Menu API
           case "/api/richmenu/list":
             return await handleRichMenuList(request, env);
