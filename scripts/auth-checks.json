@@ -1,0 +1,158 @@
+{
+  "hosts": {
+    "staging": {
+      "auth": "auth-staging.ippoan.org",
+      "mcp": "mcp-staging.ippoan.org",
+      "realtime": "realtime.notify-staging.ippoan.org"
+    },
+    "prod": {
+      "auth": "auth.ippoan.org",
+      "mcp": "mcp.ippoan.org",
+      "realtime": "realtime.notify.ippoan.org"
+    }
+  },
+  "badKey": {
+    "headers": {
+      "Authorization": "Bearer {forgedJwt}",
+      "Cookie": "logi_auth_token={forgedJwt}; mcp_pair_session=invalid; logi_desk_session=0000000000000000000000000000000000000000000000000000000000000000; logi_bt_session=0000000000000000000000000000000000000000000000000000000000000000",
+      "X-Alc-Proxy-Secret": "invalid",
+      "X-Internal-Shared-Secret": "invalid",
+      "X-Broadcast-Secret": "invalid",
+      "X-Hub-Signature-256": "sha256=0000000000000000000000000000000000000000000000000000000000000000",
+      "X-Line-Signature": "invalid"
+    },
+    "wsProtocol": "bearer, {forgedJwt}",
+    "body": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "device_id": "00000000-0000-0000-0000-000000000000",
+      "device_secret": "invalid",
+      "nonce": "auth-check",
+      "token": "invalid",
+      "name": "auth-check",
+      "clientId": "auth-check",
+      "serviceAccount": "auth-check",
+      "botId": "auth-check",
+      "destination": "auth-check",
+      "events": [],
+      "jsonrpc": "2.0",
+      "method": "ping"
+    }
+  },
+  "refuse": {
+    "auth": [
+      "GET /admin/notify/api/notify/recipients",
+      "GET /alc-internal-proxy/api/health",
+      "GET /alc-proxy/api/health",
+      "POST /api/access-requests/approve",
+      "POST /api/access-requests/create",
+      "POST /api/access-requests/decline",
+      "POST /api/access-requests/list",
+      "POST /api/bot-config/delete",
+      "GET /api/bot-config/export?tenant_id=00000000-0000-0000-0000-000000000000",
+      "POST /api/bot-config/list",
+      "POST /api/bot-config/upsert",
+      "GET /api/dashboard/repos",
+      "POST /api/dashboard/repos/ippoan/auth-check-none/fix-settings",
+      "POST /api/dashboard/repos/ippoan/auth-check-none/protection",
+      "DELETE /api/dashboard/repos/ippoan/auth-check-none/protection",
+      "POST /api/line-users/delete",
+      "POST /api/line-users/list",
+      "GET /api/machine-credentials",
+      "POST /api/machine-credentials/auth-check/revoke",
+      "POST /api/my-orgs",
+      "POST /api/sso/delete",
+      "POST /api/sso/list",
+      "POST /api/sso/upsert",
+      "POST /api/users/delete",
+      "POST /api/users/invitations",
+      "POST /api/users/invite",
+      "POST /api/users/invite/delete",
+      "POST /api/users/list",
+      "GET /api/users/roles",
+      "POST /api/users/roles",
+      "POST /auth/introspect",
+      "POST /bt-login/token",
+      "POST /desk-session/token",
+      "GET /device-data-proxy/api/health",
+      "POST /device-notify",
+      "POST /device/browsers/revoke",
+      "POST /device/cam-relay-token",
+      "POST /device/claim-ticket",
+      "POST /device/hub-token",
+      "POST /device/introspect",
+      "POST /device/pair",
+      "POST /device/pair-internal",
+      "POST /device/pair/approve",
+      "POST /device/revoke",
+      "POST /device/setup/alarm-key",
+      "POST /device/setup/alarm-key/rename",
+      "POST /device/setup/alarm-key/revoke",
+      "GET /device/setup/alarm-keys",
+      "POST /device/setup/alarm-keys/printer",
+      "POST /device/setup/battery",
+      "POST /device/setup/bp_status",
+      "POST /device/setup/bp_unbond",
+      "POST /device/setup/bus5v",
+      "GET /device/setup/connected",
+      "GET /device/setup/events",
+      "POST /device/setup/gw",
+      "GET /device/setup/latest",
+      "GET /device/setup/list",
+      "POST /device/setup/ota",
+      "POST /device/setup/pair",
+      "POST /device/setup/reboot",
+      "POST /device/setup/serial-ota",
+      "POST /device/setup/site",
+      "POST /device/setup/version",
+      "POST /device/site/backfill",
+      "POST /device/token",
+      "GET /health/oauth",
+      "GET /internal/alarm-keys/label",
+      "POST /internal/alarm-keys/printer",
+      "POST /internal/alarm-keys/rename",
+      "GET /internal/device-labels",
+      "POST /internal/device-labels/rename",
+      "GET /internal/hub-devices",
+      "POST /internal/printer-models",
+      "GET /internal/printer-models",
+      "POST /line/webhook",
+      "POST /maker/certification/applicant",
+      "GET /maker/certification/data",
+      "GET /maker/certification/form",
+      "POST /maker/certification/overview",
+      "POST /mcp/admin/exec",
+      "POST /mcp/google",
+      "POST /mcp/introspect",
+      "POST /mcp/jwt/pickup",
+      "POST /mcp/tools",
+      "POST /oidc/token",
+      "GET /oidc/userinfo"
+    ],
+    "mcp": [
+      "WS /connect",
+      "POST /mcp",
+      "GET /mcp",
+      "POST /mcp/tools",
+      "POST /webhooks/github"
+    ],
+    "realtime": [
+      "POST /broadcast",
+      "WS /subscribe"
+    ]
+  },
+  "accept": {
+    "auth": [
+      "POST /api/line-users/list",
+      "POST /api/bot-config/list",
+      "GET /admin/notify/api/notify/recipients",
+      "GET /health/oauth"
+    ]
+  },
+  "refuseWrite": {
+    "auth": [
+      "POST /api/line-users/delete",
+      "POST /api/bot-config/delete",
+      "DELETE /admin/notify/api/notify/recipients/00000000-0000-0000-0000-000000000000"
+    ]
+  }
+}
