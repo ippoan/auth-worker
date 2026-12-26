@@ -3,12 +3,25 @@
     "staging": {
       "auth": "auth-staging.ippoan.org",
       "mcp": "mcp-staging.ippoan.org",
-      "realtime": "realtime.notify-staging.ippoan.org"
+      "realtime": "realtime.notify-staging.ippoan.org",
+      "authStaging": "auth-staging.ippoan.org",
+      "authDev": "auth-worker-staging.m-tama-ramu.workers.dev",
+      "webStaging": "alc-staging.ippoan.org"
     },
     "prod": {
       "auth": "auth.ippoan.org",
       "mcp": "mcp.ippoan.org",
-      "realtime": "realtime.notify.ippoan.org"
+      "realtime": "realtime.notify.ippoan.org",
+      "share": "alc-share.ippoan.org",
+      "recorder": "alc-recorder.ippoan.org",
+      "signaling": "alc-signaling.ippoan.org",
+      "ci": "ci-dashboard.ippoan.org",
+      "hook": "github-webhook-worker.mtamaramu.com",
+      "cdp": "cdp-relay.ippoan.org",
+      "web": "alc.ippoan.org",
+      "tenkoBook": "tenko-book.ippoan.org",
+      "leave": "leave.ippoan.org",
+      "seikyu": "ichibanboshi-seikyu.ippoan.org"
     }
   },
   "badKey": {
@@ -138,6 +151,48 @@
     "realtime": [
       "POST /broadcast",
       "WS /subscribe"
+    ],
+    "authStaging": [
+      "POST /api/ci/staging-token"
+    ],
+    "webStaging": [
+      "GET /api/proxy/*",
+      "POST /api/proxy/*"
+    ],
+    "share": [
+      "GET /api/proxy/*",
+      "POST /api/proxy/*"
+    ],
+    "recorder": [
+      "POST /firmware-published"
+    ],
+    "signaling": [
+      "GET /active-rooms"
+    ],
+    "ci": [
+      "POST /webhooks",
+      "POST /webhooks/ci-shape",
+      "GET /webhooks/release-wave/backend-current-image",
+      "POST /webhooks/release-wave/backend-deploy-report",
+      "POST /webhooks/release-wave/flip-notice",
+      "POST /webhooks/release-wave/frontend-test-report",
+      "POST /webhooks/release-wave/pending-release",
+      "POST /webhooks/release-wave/traffic-report"
+    ],
+    "hook": [
+      "POST /webhook"
+    ]
+  },
+  "refuseFromJapan": {
+    "web": [
+      "GET /api/proxy/*",
+      "POST /api/proxy/*"
+    ],
+    "tenkoBook": [
+      "GET /api/proxy/*"
+    ],
+    "leave": [
+      "GET /api/proxy/*"
     ]
   },
   "accept": {
@@ -153,6 +208,128 @@
       "POST /api/line-users/delete",
       "POST /api/bot-config/delete",
       "DELETE /admin/notify/api/notify/recipients/00000000-0000-0000-0000-000000000000"
+    ]
+  },
+  "public": {
+    "*": [
+      "GET /.well-known/*",
+      "GET /robots.txt",
+      "GET /favicon.ico",
+      "OPTIONS /*"
+    ],
+    "auth": [
+      "GET /.well-known/oauth-authorization-server",
+      "GET /.well-known/oauth-authorization-server/mcp/google",
+      "GET /.well-known/oauth-authorization-server/mcp/google-gcp",
+      "GET /.well-known/oauth-protected-resource",
+      "GET /.well-known/oauth-protected-resource/*",
+      "GET /admin/line-users",
+      "GET /admin/line-users/callback",
+      "GET /admin/notify",
+      "GET /admin/notify/callback",
+      "GET /admin/requests",
+      "GET /admin/requests/callback",
+      "GET /admin/rich-menu",
+      "GET /admin/rich-menu/callback",
+      "GET /admin/sso",
+      "GET /admin/sso/callback",
+      "GET /admin/users",
+      "GET /admin/users/callback",
+      "GET /api/health",
+      "GET /auth/callback",
+      "GET /authorize",
+      "POST /dev-login/token",
+      "GET /device",
+      "GET /device/alarm-nonce",
+      "POST /device/pair/start",
+      "POST /device/pair/token",
+      "POST /device/proceed",
+      "POST /device/verify",
+      "GET /health/secret-fingerprint",
+      "GET /join/*",
+      "GET /login",
+      "GET /logout",
+      "GET /logout/return",
+      "GET /mcp/auth_callback",
+      "GET /mcp/auth_callback_google",
+      "GET /mcp/authorize",
+      "POST /mcp/device_authorization",
+      "GET /mcp/device_callback",
+      "GET /mcp/elevate",
+      "GET /mcp/elevate_callback",
+      "PUT /mcp/filing-upload/*",
+      "GET /mcp/google-gcp/authorize",
+      "GET /mcp/google/authorize",
+      "POST /mcp/pair/new",
+      "POST /mcp/pair/register-via-github-comment",
+      "GET /mcp/pair_callback",
+      "POST /mcp/register",
+      "POST /mcp/revoke",
+      "GET /mcp/shot/*",
+      "POST /mcp/token",
+      "GET /oauth/egov/callback",
+      "GET /oauth/egov/redirect",
+      "GET /oauth/ghapi/callback",
+      "GET /oauth/ghapi/redirect",
+      "GET /oauth/google/callback",
+      "GET /oauth/google/redirect",
+      "GET /oauth/line/callback",
+      "GET /oauth/line/redirect",
+      "GET /oauth/line/select-tenant",
+      "GET /oauth/lineworks/callback",
+      "GET /oauth/lineworks/redirect",
+      "GET /oidc/.well-known/jwks.json",
+      "GET /oidc/.well-known/openid-configuration",
+      "GET /print/test.pdf",
+      "GET /redirect",
+      "POST /register"
+    ],
+    "mcp": [
+      "GET /authorize",
+      "POST /mcp/pair/new",
+      "POST /mcp/pair/register-via-github-comment",
+      "POST /register"
+    ],
+    "authDev": [
+      "GET /api/health",
+      "GET /health/secret-fingerprint"
+    ],
+    "web": [
+      "GET /",
+      "GET /login",
+      "GET /auth/callback",
+      "GET /admin/*",
+      "GET /api/health"
+    ],
+    "webStaging": [
+      "GET /",
+      "GET /login",
+      "GET /auth/callback",
+      "GET /admin/*",
+      "GET /api/health"
+    ],
+    "share": [
+      "GET /",
+      "GET /login",
+      "GET /auth/callback",
+      "GET /admin/*",
+      "GET /api/health"
+    ],
+    "tenkoBook": [
+      "GET /"
+    ],
+    "leave": [
+      "GET /"
+    ],
+    "seikyu": [
+      "GET /"
+    ],
+    "cdp": [
+      "GET /"
+    ],
+    "hook": [
+      "GET /health",
+      "POST /verify"
     ]
   }
 }
