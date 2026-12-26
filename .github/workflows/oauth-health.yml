@@ -5,15 +5,12 @@
 # / egov) を 1 リクエストで CI から検知する。
 #
 # Trigger:
-#   - schedule: 毎日 23:00 UTC (= 08:00 JST), target=staging
+#   - schedule: 毎日 23:00 UTC (= 08:00 JST), staging と prod の両方
 #   - workflow_dispatch: 手動実行 (target=staging|prod を選択可, default=staging)
 #   - workflow_run: "CI" workflow が main で success した直後 (post-deploy),
 #                   target=staging を強制 (main merge = staging deploy 済みのため)
 #
-# prod を default にしない理由: prod は v* tag で配信されるため、main に新 endpoint
-# (e.g. /health/oauth 自体) が merge されてから v* tag が切られるまでの数日間、prod は
-# 古いコードのまま 404 を返す。schedule で prod を毎日叩くと release 待ちの間ずっと
-# CI が赤くなる。prod の死活は v* tag 配信時に workflow_dispatch で明示的に確認する。
+# main の CI の後に prod を見ないのは、prod へは v* tag の後の切り替えで出るため (その時点ではまだ古い版)。
 #
 # 失敗条件 (= step exit 1):
 #   - HTTP 503 (overall=degraded — 1 つ以上の provider が ok:false)
@@ -74,26 +71,16 @@ jobs:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["staging","prod"]' || format('["{0}"]', inputs.target || 'staging')) }}
     steps:
       - name: Resolve target URL
         id: target
         env:
-          INPUT_TARGET: ${{ inputs.target }}
-          EVENT_NAME: ${{ github.event_name }}
+          TARGET: ${{ matrix.target }}
         run: |
-          # workflow_run (post-CI on main) / schedule は staging を強制する。
-          # main merge 時点で staging deploy は完了しているが、prod は v* tag で
-          # 配信されるため post-deploy の段階では prod に新コードはまだ無く 404 になる。
-          # workflow_dispatch だけ inputs.target (default=staging) を尊重し、prod の
-          # 死活確認は v* tag release 後に手動で target=prod を選んで実行する。
-          case "${EVENT_NAME}" in
-            workflow_dispatch)
-              TARGET="${INPUT_TARGET:-staging}"
-              ;;
-            *)
-              TARGET="staging"
-              ;;
-          esac
           case "${TARGET}" in
             staging)
               echo "url=https://auth-staging.ippoan.org/health/oauth" >> "$GITHUB_OUTPUT"
@@ -151,3 +138,38 @@ jobs:
             echo "Trigger: ${{ github.event_name }}"
             echo "Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # 認証の口が、断るべき鍵を断り、正しい鍵を通すか (scripts/auth-checks.mjs)。口は scripts/auth-checks.json に足す。
+  # 毎日 = staging と prod / main の CI の後 = staging / 手動 = 選んだ方。
+  # Worker のログでは User-Agent `ippoan-auth-check`、`X-Auth-Check: github-<run id>` で見分けられる。
+  auth-checks:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write  # staging の読み取り専用の鍵を GitHub OIDC で受け取る (鍵を secret に置かない)
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["staging","prod"]' || format('["{0}"]', inputs.target || 'staging')) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # 本番では正しい鍵を使わない (本番の会社のデータを読める鍵を CI に渡さない)
+      - name: Get read-only staging token
+        if: matrix.target == 'staging'
+        run: |
+          set -euo pipefail
+          oidc=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=auth-worker-staging-ci" | jq -er .value)
+          echo "::add-mask::$oidc"
+          token=$(curl -fsS -X POST -H "Authorization: Bearer $oidc" -H "User-Agent: ippoan-auth-check/1.0" \
+            https://auth-staging.ippoan.org/api/ci/staging-token | jq -er .token)
+          echo "::add-mask::$token"
+          echo "AUTH_CHECK_TOKEN=$token" >> "$GITHUB_ENV"
+      - run: node scripts/auth-checks.mjs ${{ matrix.target }}
