@@ -96,6 +96,24 @@ async function identityFromSession(
 }
 
 /**
+ * Cloudflare Access の `state` から「利用者が最初に開いたホストとパス」を読む (ログ専用)。
+ *
+ * Access の state は `<署名>.<base64(encodeURIComponent(JSON))>` で、JSON に `hostname` と
+ * `redirectURL` が入る (2026-12-26 実測)。**公開された仕様ではない**ので、読めなければ null にするだけで
+ * 認可の動きには使わない。クエリには個人名などが入りうるのでパスだけにする。
+ */
+export function accessReturnTarget(state: string | null): { host: string; path: string } | null {
+  try {
+    const encoded = decodeURIComponent(state!.split(".")[1]!);
+    const { hostname, redirectURL } = JSON.parse(decodeURIComponent(atob(encoded))) as Record<string, unknown>;
+    if (typeof hostname !== "string" || typeof redirectURL !== "string") return null;
+    return { host: hostname, path: new URL(redirectURL, `https://${hostname}`).pathname };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Chrome 拡張の端末トークン (`X-Ohishi-Device`) から identity を出す。`device_browser` の client だけが呼ぶ。
  * 失効も見る (`verifyBrowserDeviceToken`)。sub / email は端末ごとに固定 (人の email ではない)。
  */
@@ -164,6 +182,18 @@ export async function handleOidcAuthorize(request: Request, env: Env): Promise<R
   const claims =
     (client.device_browser ? await identityFromBrowserDevice(request, env) : null) ??
     (await identityFromSession(request, env));
+  // 「開いた画面と違う所に着く」「ログインが 2 回要る」を後から追うための 1 行。どのアプリの
+  // どのパスから来て、そのとき既存セッションが使えたか。identity は出さない (下の granted と同じ)。
+  const target = accessReturnTarget(state);
+  console.log(
+    JSON.stringify({
+      event: "oidc_authorize",
+      client_id: client.client_id,
+      session: claims !== null,
+      return_host: target?.host ?? null,
+      return_path: target?.path ?? null,
+    }),
+  );
   if (!claims) {
     // 既存の browser login に送り、戻り先として **この authorize URL をそのまま** 渡す。
     // login 完了後にここへ戻ってくると cookie が付いているので、今度は無言で code が出る。

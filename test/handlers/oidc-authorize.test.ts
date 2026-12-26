@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { handleOidcAuthorize } from "../../src/handlers/oidc-authorize";
+import { describe, it, expect, vi } from "vitest";
+import { accessReturnTarget, handleOidcAuthorize } from "../../src/handlers/oidc-authorize";
 import { createMockEnv, TEST_JWT_SECRET, type MockAlarmNonceNamespace } from "../helpers/mock-env";
 // cookie を実際に発行しているのは本番の signJwt (UTF-8 safe)。テスト用 helper
 // (test-jwt.ts) は btoa 直呼びで多バイト claim を扱えないため、こちらを使う。
@@ -444,5 +444,40 @@ describe("GET /oidc/authorize — device_browser client (ohishi-exp/ohishi-pwa)"
     });
     const res = await handleOidcAuthorize(new Request(authorizeUrl({ client_id: "cf-access-pwa" })), env);
     expect(res.status).toBe(503);
+  });
+});
+
+describe("GET /oidc/authorize — Access の戻り先をログに残す", () => {
+  const accessState = (json: unknown) =>
+    `sig.${encodeURIComponent(btoa(encodeURIComponent(JSON.stringify(json))))}`;
+
+  it("state からホストとパスだけを読む (クエリは捨てる)", () => {
+    expect(
+      accessReturnTarget(accessState({ hostname: "app.example.test", redirectURL: "/fuel/intank?name=taro" })),
+    ).toEqual({ host: "app.example.test", path: "/fuel/intank" });
+    expect(accessReturnTarget(accessState({ hostname: "app.example.test", redirectURL: "/" }))?.path).toBe("/");
+  });
+
+  it("読めない state は null (認可は止めない)", () => {
+    for (const s of [null, "st-1", "a.%%%", accessState({ hostname: "x" }), accessState(null)]) {
+      expect(accessReturnTarget(s)).toBeNull();
+    }
+  });
+
+  it("セッションの有無と戻り先を 1 行出し、identity は出さない", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const url = authorizeUrl({ state: accessState({ hostname: "app.example.test", redirectURL: "/fuel/intank" }) });
+    await handleOidcAuthorize(new Request(url), envWith());
+    await handleOidcAuthorize(await requestWithSession(url), envWith());
+    await handleOidcAuthorize(new Request(authorizeUrl()), envWith());
+    const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"oidc_authorize"'));
+    log.mockRestore();
+    const base = { event: "oidc_authorize", client_id: "cf-access" };
+    expect(lines.map((l) => JSON.parse(l) as unknown)).toEqual([
+      { ...base, session: false, return_host: "app.example.test", return_path: "/fuel/intank" },
+      { ...base, session: true, return_host: "app.example.test", return_path: "/fuel/intank" },
+      { ...base, session: false, return_host: null, return_path: null },
+    ]);
+    expect(lines.join()).not.toMatch(/taro|user-1/);
   });
 });
