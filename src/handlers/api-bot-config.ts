@@ -47,7 +47,7 @@ export async function handleBotConfigList(
 
   console.log(JSON.stringify({ event: "bot_config_list" }));
 
-  const headers = await buildAdminForwardHeaders(token, env, "bot_config_list");
+  const headers = await buildAdminForwardHeaders(token, env, "bot_config_list", { write: false });
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
 
   // 振り分けの表で alc-lineworks-worker へ (binding が無ければ Cloud Run。Refs ippoan/rust-alc-api#680)
@@ -119,9 +119,7 @@ export async function handleBotConfigUpsert(
     token,
     env,
     "bot_config_upsert",
-    {
-      "Content-Type": "application/json",
-    },
+    { write: true, extra: { "Content-Type": "application/json" } },
   );
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
 
@@ -181,6 +179,7 @@ export async function handleBotConfigExport(
     token,
     env,
     "bot_config_export",
+    { write: false },
   );
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
   // 開発者だけ (rust-alc-api の DEVELOPER_EMAILS の判定を、ここの DEVELOPER_EMAILS に寄せた)。
@@ -233,9 +232,7 @@ export async function handleBotConfigDelete(
     token,
     env,
     "bot_config_delete",
-    {
-      "Content-Type": "application/json",
-    },
+    { write: true, extra: { "Content-Type": "application/json" } },
   );
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
 

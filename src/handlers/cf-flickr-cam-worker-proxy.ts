@@ -33,7 +33,15 @@ export async function handleCfFlickrCamWorkerProxy(request: Request, env: Env): 
   if (!service) return jsonError(503, "cf-flickr-cam-worker-proxy not configured"); // service binding 未設定
 
   const url = new URL(request.url);
-  const backendPath = url.pathname.slice(ROUTE_PREFIX.length) || "/";
+  // CF Access の対象は `<prefix>/*` で、末尾スラッシュ無しの `<prefix>` には掛からない。
+  // ここで転送すると Access を通らずに中身が出るので、必ず `<prefix>/` へ送り直す。
+  if (url.pathname === ROUTE_PREFIX) {
+    return new Response(null, {
+      status: 308,
+      headers: { Location: `${url.origin}${ROUTE_PREFIX}/${url.search}`, "Cache-Control": "no-store" },
+    });
+  }
+  const backendPath = url.pathname.slice(ROUTE_PREFIX.length);
   // ohishi-logi-proxy.ts と同じ defense-in-depth: percent-encoding された
   // `..` 等が forward 先で decode されて別 path に化けるのを proxy 層で潰す。
   if (backendPath.includes("%") || backendPath.includes("..") || backendPath.includes("\\")) {

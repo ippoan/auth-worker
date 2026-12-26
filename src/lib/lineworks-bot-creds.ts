@@ -17,7 +17,7 @@
 import type { Env } from "../index";
 import type { BotConfigListResponse } from "../types/admin-api";
 import type { BotAccess } from "./lineworks-bot-api";
-import { buildAdminForwardHeaders, fetchAdminBackend } from "./admin-proxy";
+import { buildAdminForwardHeaders, fetchAdminBackend, isAdminApiToken } from "./admin-proxy";
 import { verifyJwt } from "./jwt";
 import { resolveSecret } from "./secret";
 
@@ -25,7 +25,7 @@ import { resolveSecret } from "./secret";
 const TOKEN_URL = "https://alc-lineworks/api/internal/lineworks/token";
 
 async function adminHeaders(env: Env, token: string, event: string): Promise<Record<string, string>> {
-  const headers = await buildAdminForwardHeaders(token, env, event);
+  const headers = await buildAdminForwardHeaders(token, env, event, { write: false });
   if (!headers) throw new Error("Unauthorized");
   return headers;
 }
@@ -35,7 +35,7 @@ async function adminHeaders(env: Env, token: string, event: string): Promise<Rec
  * (`scope` は今の呼び手の値をそのまま: Rich Menu = `bot`、`lineworks_get` = `board.read` /
  * `directory.read`。許可リストは alc-lineworks の側に在る)。
  *
- * 失敗はすべて throw: JWT が検証できない → `Unauthorized` / 管理者でない → `Forbidden` /
+ * `write` は、取った token で LINE WORKS 側を書き換えるか。失敗はすべて throw: JWT が検証できない・受けてはいけない token → `Unauthorized` / 管理者でない → `Forbidden` /
  * binding 未定義 → `LINE WORKS worker not bound` / token の口が非 200 →
  * `Failed to get LINE WORKS token: <status> <error の語>` (上流の本文はそのまま載せない)。
  */
@@ -43,11 +43,11 @@ export async function getBotAccess(
   env: Env,
   token: string,
   botConfigId: string,
-  scope = "bot",
+  opts: { write: boolean; scope?: string },
 ): Promise<BotAccess> {
   const secret = await resolveSecret(env.JWT_SECRET);
   const claims = secret ? await verifyJwt(token, secret, env.WORKER_ENV) : null;
-  if (!claims) throw new Error("Unauthorized");
+  if (!claims || !isAdminApiToken(claims, opts.write)) throw new Error("Unauthorized");
   if (claims.role !== "admin") throw new Error("Forbidden");
   const binding = env.ALC_LINEWORKS;
   if (!binding) throw new Error("LINE WORKS worker not bound");
@@ -58,7 +58,7 @@ export async function getBotAccess(
       "X-Tenant-ID": String(claims.tenant_id ?? ""),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ bot_config_id: botConfigId, scope }),
+    body: JSON.stringify({ bot_config_id: botConfigId, scope: opts.scope ?? "bot" }),
     redirect: "manual",
   });
   if (!resp.ok) {
