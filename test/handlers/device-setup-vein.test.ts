@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { handleDeviceSetupVeinPage } from "../../src/handlers/device-setup-vein";
+import { handleDeviceSetupC6Page, handleDeviceSetupVeinPage } from "../../src/handlers/device-setup-vein";
 import { handleDeviceSetupPage } from "../../src/handlers/device-setup";
 import { KEY_REWRITE_SCRIPT, VEIN_STATS_SCRIPT, veinStatsHtml } from "../../src/handlers/device-setup-scripts";
 import { DEVELOPER_EMAILS } from "../../src/lib/developer";
@@ -581,3 +581,35 @@ function fakePort(
 }
 
 const VEIN_USB = { usbVendorId: 0x303a, usbProductId: 0x1001 };
+
+describe("handleDeviceSetupC6Page — Station C6 (指静脈の無い ESP32-C6 の端末)", () => {
+  const c6 = async (claims?: Record<string, unknown>) =>
+    (await handleDeviceSetupC6Page(getReq("/device/setup/c6", await cookie(claims)), makeEnv())).text();
+
+  it("ログインの戻り先は /device/setup/c6", async () => {
+    const res = await handleDeviceSetupC6Page(getReq("/device/setup/c6"), makeEnv());
+    expect(res.status).toBe(302);
+    expect(decodeURIComponent(res.headers.get("Location") ?? "")).toContain(`${ISSUER}/device/setup/c6`);
+  });
+
+  it("C6 の書き込みのページを開き、運行者端末の鍵を付ける。指静脈の照合の手順は出さない", async () => {
+    const html = await c6(DEV_GOOGLE);
+    expect(html).toContain("<title>Station C6 のセットアップ</title>");
+    expect(html).toContain('href="https://ippoan.github.io/alc-app-s3/station-c6.html" target="_blank"');
+    expect(html).toContain('<input type="hidden" id="rewrite-kind" value="station-c6">');
+    expect(html).toContain('"station-c6": { usage: "kiosk", label: "station-c6"');
+    expect(html).toContain('KEY_ONLY_REWRITES["station-c6"].label');
+    expect(html).toContain(KEY_REWRITE_SCRIPT);
+    expect(html).toContain("3. 点呼の画面で確かめる");
+    expect(html).not.toContain("vein-stats");
+    expect(html).not.toContain("Vein Station を選んで");
+    for (const script of scriptsOf(html)) expect(() => new Function(script)).not.toThrow();
+  });
+
+  it("開発者の Google ログインでなければ、鍵の手順から先を出さない", async () => {
+    const html = await c6({ idp: "google" });
+    expect(html).toContain("鍵を付けられるのは、開発者のアカウントで Google からログインしたときだけです");
+    expect(html).not.toContain('id="rewrite-prod"');
+    expect(scriptsOf(html)).toEqual([]);
+  });
+});

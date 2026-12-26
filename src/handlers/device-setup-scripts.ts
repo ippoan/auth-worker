@@ -531,6 +531,8 @@ const REWRITE_DONE = "書き直しました。キオスクの画面を再読み�
 // 同じファームの機体なので、どちらの用途にするかは書き直すときに選ぶ (1 つの鍵は 1 つの用途だけ)
 const KEY_ONLY_REWRITES = {
   "vein-station": { usage: "kiosk", label: "vein-station", done: "Vein Station を運行者端末として" },
+  // Station C6 = 指静脈の無い ESP32-C6 の運行者端末。/device/setup/c6 だけが使う
+  "station-c6": { usage: "kiosk", label: "station-c6", done: "Station C6 を運行者端末として" },
   "vein-base-manager": { usage: "tenko-manager", label: "vein-base", done: "Vein Base を運行管理者席として" },
 };
 // labelOf は /device/setup/vein だけが渡す: 署名鍵だけの機体に付けるラベルを画面から読む (範囲外は機体を選ぶ前に throw)。

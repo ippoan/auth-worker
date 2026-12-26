@@ -309,6 +309,11 @@ describe("メニュー「Vein Station のセットアップ」", () => {
     expect(html.slice(coreS3, vein)).toMatch(/^<a href="\/device\/setup" class="nav-item">\s*<div class="nav-item-icon">🔌<\/div>デバイス登録 \(CoreS3\)\s*<\/a>\s*$/);
     expect(html).toContain('<div class="nav-item-icon">🖐</div>Vein Station のセットアップ');
   });
+
+  it("続けて「Station C6 のセットアップ」を置く", () => {
+    const html = renderTopPage([], "https://auth.example.com");
+    expect(html).toMatch(/Vein Station のセットアップ\s*<\/a>\s*<a href="\/device\/setup\/c6" class="nav-item">\s*<div class="nav-item-icon">📟<\/div>Station C6 のセットアップ/);
+  });
 });
 
 describe("開発者だけのメニュー「自動点呼機器の認定申請」", () => {

@@ -1,12 +1,12 @@
 /**
- * GET /device/setup/vein — Vein Station (指静脈の端末) を運行者端末として用意する 1 本道のページ
- * (Refs ippoan/auth-worker#776)。
+ * GET /device/setup/vein・/device/setup/c6 — Vein Station (指静脈の端末) と Station C6 (指静脈の無い ESP32-C6 の端末) を
+ * 運行者端末として用意する 1 本道のページ (Refs ippoan/auth-worker#776)。違いは {@link GUIDES} だけ。
  *
- *   1. ファームを焼く — インストーラー (alc-app-s3 の Pages の vein.html) を新しいタブで開く
+ *   1. ファームを焼く — インストーラー (alc-app-s3 の Pages の vein.html / station-c6.html) を新しいタブで開く
  *   2. 運行者端末の鍵 — /device/setup の「接続中の機体を書き直す」の Vein Station と同じ処理
  *      (KEY_ONLY_REWRITES["vein-station"] = 用途 kiosk・ラベル vein-station)。鍵は session の
  *      テナントに登録されるので、テナントとログイン中のメールアドレスをこの手順の上に出す
- *   3. 確かめる — 指静脈の照合の数値の「つなぐ」→ 試し用の登録 → 「1:N で照合」→「この ID を消す」→「切る」
+ *   3. 確かめる — C6 は点呼の画面での確かめ方の案内だけ。Vein は指静脈の照合の数値の「つなぐ」→ 試し用の登録 → 「1:N で照合」→「この ID を消す」→「切る」
  *   4. 完了 — キオスクの点呼の画面を再読み込みする案内
  *
  * 2 と 3 の script は /device/setup と共有 (device-setup-scripts.ts)。鍵の手順は開発用 / 本番を
@@ -25,26 +25,92 @@ import {
   veinStatsHtml,
 } from "./device-setup-scripts";
 
+/** 機種ごとの違い */
+interface Guide {
+  path: string;
+  name: string;
+  /** 名前の後ろの説明 */
+  about: string;
+  /** alc-app-s3 の Pages の書き込みのページ */
+  installer: string;
+  /** 書き込みの手順の補足 */
+  installNote: string;
+  /** `KEY_ONLY_REWRITES` の key (用途とラベルの初期値) */
+  rewriteKind: string;
+  labelPlaceholder: string;
+  /** 手順 3 の中身 */
+  check: string;
+  /** 手順 3 で指静脈の照合の数値 (`VEIN_STATS_SCRIPT`) を使う */
+  veinStats: boolean;
+}
+
+const GUIDES = {
+  vein: {
+    path: "/device/setup/vein",
+    name: "Vein Station",
+    about: "指静脈の端末",
+    installer: "vein.html",
+    installNote: "開いたタブで Vein Station のファームを選んで書き込みます。",
+    rewriteKind: "vein-station",
+    labelPlaceholder: "vein-station-北九州",
+    check: `<h2>3. 照合で確かめる</h2>
+<p class="muted">テスト用に自分の指を登録して、1:N で照合して通るか確かめます。USB でつないだまま「つなぐ」を押して機体を選び、
+空いている ID (例: 50) に「この ID に登録」で指を登録します (置き直しの合図ごとに置き直す)。続けて「1:N で照合」で
+同じ指を置き、結果が「静脈」か「指紋互換」なら通っています。終わったら「この ID を消す」→「切る」の順に押します。
+<b>点呼の画面のタブが Vein をつかんでいる間はつなげません</b> — そのタブを閉じてから押してください。</p>
+<p><b>試しに登録した指は、拠点へ送る前に「この ID を消す」で消してください。</b></p>
+${veinStatsHtml(false)}`,
+    veinStats: true,
+  },
+  c6: {
+    path: "/device/setup/c6",
+    name: "Station C6",
+    about: "ESP32-C6 の端末。NFC・アルコールチェッカー・血圧計・体温計・カメラ。指静脈なし",
+    installer: "station-c6.html",
+    installNote: "開いたタブの「Install」で書き込みます。血圧計を使うなら、続けて同じページの「血圧計をつなぐ」も済ませます。",
+    rewriteKind: "station-c6",
+    labelPlaceholder: "station-c6-北九州",
+    check: `<h2>3. 点呼の画面で確かめる</h2>
+<p class="muted">点呼の画面を開いて (開いていたら再読み込みして)、画面のどこかを 1 回押してから、順に確かめます。</p>
+<ul>
+<li>免許証か社員証をかざす → PC から「ピピッ」と鳴る (この機体には音の部品が無いので、画面が鳴らします)</li>
+<li>アルコールチェッカーで測る → 値が出る</li>
+<li>体温計・血圧計で測る → 値が出る</li>
+<li>カメラは <b>CAMERA</b> 側の USB の口へ。PC へつなぐのは <b>PC</b> 側の口です</li>
+</ul>`,
+    veinStats: false,
+  },
+} as const satisfies Record<string, Guide>;
+
 /** GET /device/setup/vein (要ログイン。ログインしていないときの扱いは /device/setup と同じ)。 */
-export async function handleDeviceSetupVeinPage(request: Request, env: Env): Promise<Response> {
-  const session = await pageSession(request, env, "/device/setup/vein");
+export function handleDeviceSetupVeinPage(request: Request, env: Env): Promise<Response> {
+  return handleGuidePage(request, env, GUIDES.vein);
+}
+
+/** GET /device/setup/c6 (同上)。 */
+export function handleDeviceSetupC6Page(request: Request, env: Env): Promise<Response> {
+  return handleGuidePage(request, env, GUIDES.c6);
+}
+
+async function handleGuidePage(request: Request, env: Env, guide: Guide): Promise<Response> {
+  const session = await pageSession(request, env, guide.path);
   if (session instanceof Response) return session;
-  return new Response(veinSetupPage(issuerOf(env), session), {
+  return new Response(guidePage(issuerOf(env), session, guide), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
 
-function veinSetupPage(issuer: string, session: OperatorSession): string {
+function guidePage(issuer: string, session: OperatorSession, guide: Guide): string {
   const canWriteKey = isDeveloperGoogleSession(session);
-  const installerUrl = `${PAGES_BASE}/vein.html`;
+  const installerUrl = `${PAGES_BASE}/${guide.installer}`;
   const keyStep = canWriteKey
-    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ Vein Station を選んでください。機体が答えないときは
+    ? `<p class="muted">ボタンを押すとブラウザが機体を選ぶ画面を出すので、USB でつないだ ${guide.name} を選んでください。機体が答えないときは
 USB の挿し直しを案内し、挿し直されたら自動でやり直します。機体の中で
 署名鍵を作り直し、用途「運行者端末」・下のラベルで上のテナントに登録します。この機体の前の鍵があれば、
 それだけが失効します (ほかの機体の鍵はそのまま)。拠点へ送る機体は「本番」を押してください。</p>
-<input type="hidden" id="rewrite-kind" value="vein-station">
+<input type="hidden" id="rewrite-kind" value="${guide.rewriteKind}">
 <p><label for="key-label">鍵のラベル (1〜64 文字。拠点を入れると一覧で見分けられます)</label><br>
-<input id="key-label" maxlength="64" placeholder="vein-station-北九州" style="font-size:1rem;padding:.4rem .6rem;border:1px solid #ccc;border-radius:.4rem;width:16rem"></p>
+<input id="key-label" maxlength="64" placeholder="${guide.labelPlaceholder}" style="font-size:1rem;padding:.4rem .6rem;border:1px solid #ccc;border-radius:.4rem;width:16rem"></p>
 <p id="key-label-note" class="ng"></p>
 <p><button id="rewrite-prod" type="button" style="background:#1a56db">本番の運行者端末として鍵を付ける</button>
 <button id="rewrite-dev" type="button" style="background:#b45309">開発用として鍵を付ける</button></p>
@@ -55,13 +121,7 @@ USB の挿し直しを案内し、挿し直されたら自動でやり直しま�
 <p class="muted">この手順から先は進めません。開発者に頼むか、開発者のアカウントで Google からログインし直してください。</p>`;
   const laterSteps = canWriteKey
     ? `<section id="step3">
-<h2>3. 照合で確かめる</h2>
-<p class="muted">テスト用に自分の指を登録して、1:N で照合して通るか確かめます。USB でつないだまま「つなぐ」を押して機体を選び、
-空いている ID (例: 50) に「この ID に登録」で指を登録します (置き直しの合図ごとに置き直す)。続けて「1:N で照合」で
-同じ指を置き、結果が「静脈」か「指紋互換」なら通っています。終わったら「この ID を消す」→「切る」の順に押します。
-<b>点呼の画面のタブが Vein をつかんでいる間はつなげません</b> — そのタブを閉じてから押してください。</p>
-<p><b>試しに登録した指は、拠点へ送る前に「この ID を消す」で消してください。</b></p>
-${veinStatsHtml(false)}
+${guide.check}
 </section>
 <section id="step4">
 <h2>4. 完了</h2>
@@ -70,7 +130,7 @@ ${veinStatsHtml(false)}
     : "";
   return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vein Station のセットアップ</title>
+<title>${guide.name} のセットアップ</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:36rem;margin:2.5rem auto;padding:0 1rem;color:#1a1a1a}
 h1{font-size:1.3rem}
@@ -91,14 +151,14 @@ th,td{border:1px solid #e2e5e9;padding:.35rem .6rem;text-align:left}
 th{background:#f6f8fa;color:#444;font-weight:600}
 </style></head>
 <body>
-<h1>Vein Station のセットアップ</h1>
-<p class="muted">Vein Station (指静脈の端末) を運行者端末として用意します。上から順に進めてください。
+<h1>${guide.name} のセットアップ</h1>
+<p class="muted">${guide.name} (${guide.about}) を運行者端末として用意します。上から順に進めてください。
 Chrome / Edge のみ (WebSerial)。機体は USB でこの PC につないでおきます。
 ほかの機種や、登録済みの機体の一覧は <a href="${escapeHtml(issuer)}/device/setup">デバイス登録</a> へ。</p>
 <section id="step1">
 <h2>1. ファームを焼く</h2>
 <p><a class="button" href="${escapeHtml(installerUrl)}" target="_blank" rel="noopener">インストーラーを開く (新しいタブ)</a></p>
-<p class="muted">開いたタブで Vein Station のファームを選んで書き込みます。書き込みが済んだらそのタブを閉じ、このページへ戻ってください。</p>
+<p class="muted">${guide.installNote}書き込みが済んだらそのタブを閉じ、このページへ戻ってください。</p>
 <p><b>書き込みが済んだら、USB を抜いて挿し直してから手順 2 へ</b> (焼いた直後の機体は、電源を入れ直すまで動かないことがあります)。</p>
 <p><a href="#step2">焼けたら次へ ↓</a></p>
 </section>
@@ -110,12 +170,12 @@ Chrome / Edge のみ (WebSerial)。機体は USB でこの PC につないでお
 ${keyStep}
 </section>
 ${laterSteps}
-${canWriteKey ? keyScript(issuer) : ""}<p class="muted">${escapeHtml(issuer)}</p>
+${canWriteKey ? keyScript(issuer, guide) : ""}<p class="muted">${escapeHtml(issuer)}</p>
 </body></html>`;
 }
 
 /** 鍵を付ける手順と確かめる手順の script (どちらも /device/setup と共有の処理を呼ぶ)。 */
-function keyScript(issuer: string): string {
+function keyScript(issuer: string, guide: Guide): string {
   return `<pre id="log"></pre>
 <script>
 "use strict";
@@ -131,7 +191,7 @@ const PAIRABLE_KINDS = [];
 function loadAlarmKeys() {}
 function loadDevices() {}
 ${SERIAL_KNOWN_SCRIPT}
-${VEIN_STATS_SCRIPT}
+${guide.veinStats ? VEIN_STATS_SCRIPT : ""}
 ${KEY_REWRITE_SCRIPT}
 const rewriteDevBtn = document.getElementById("rewrite-dev");
 const rewriteProdBtn = document.getElementById("rewrite-prod");
@@ -139,7 +199,7 @@ const rewriteProdBtn = document.getElementById("rewrite-prod");
 // (前後の空白は落とす) で、範囲外のあいだはボタンを押せない
 const keyLabelInput = document.getElementById("key-label");
 const keyLabelNote = document.getElementById("key-label-note");
-keyLabelInput.value = KEY_ONLY_REWRITES["vein-station"].label;
+keyLabelInput.value = KEY_ONLY_REWRITES["${guide.rewriteKind}"].label;
 function keyLabel() {
   const label = keyLabelInput.value.trim();
   if (label.length < 1 || label.length > 64) throw new Error("鍵のラベルは 1〜64 文字で入れてください");

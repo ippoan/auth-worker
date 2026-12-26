@@ -285,6 +285,9 @@ export function renderTopPage(
         <a href="/device/setup/vein" class="nav-item">
           <div class="nav-item-icon">🖐</div>Vein Station のセットアップ
         </a>
+        <a href="/device/setup/c6" class="nav-item">
+          <div class="nav-item-icon">📟</div>Station C6 のセットアップ
+        </a>
         <a href="/maker/certification" class="nav-item hidden" id="nav-maker-certification">
           <div class="nav-item-icon">📄</div>自動点呼機器の認定申請
         </a>
