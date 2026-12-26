@@ -288,7 +288,7 @@ const PHONE_SHARE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (どれも `GET /api/employees` で既に見える)。携帯の登録は、1 回限りのコードを出す口
  * (`POST /api/employee-phones/register-codes`) だけを開ける (Refs ippoan/alc-app#1250)。キオスクが免許証と顔認証で本人を
  * 確かめてから呼ぶ。サーバーはその確認を見ないので、信頼の置き方は IC カードの登録 (`POST /api/timecard/cards`) と同じ。
- * 携帯の一覧と削除は開けない。**この 3 本だけ・キオスクの鍵だけ**
+ * 携帯の一覧と削除は開けない。**この 3 本だけ**。値と検算は運行管理者席の鍵にも開ける (`TENKO_MANAGER_ROUTES`)、コードを出す口はキオスクの鍵だけ
  */
 const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/employees$/ },
@@ -541,6 +541,10 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   // 登録済みの携帯の全員分 (名前・機種・アプリの状態。見るだけ。ユーザー決定 2026-12-24、Refs ippoan/alc-app#1250)
   { method: "GET", pattern: /^\/api\/employee-phones\/overview$/ },
+  // 席でかざした携帯 (社員アプリ) で運行管理者を決める: 携帯に聞く値と、答えの検算 (Refs ippoan/alc-app#1250)。
+  // 検算は署名の合った答えにだけ、席の鍵で既に見える社員の id・名前を返す。登録のコードを出す口は開けない
+  { method: "GET", pattern: /^\/api\/phone-tenko\/values$/ },
+  { method: "POST", pattern: /^\/api\/phone-tenko\/verify$/ },
   // 席の画面の「指静脈の登録」が NFC で乗務員を決める (下の doc)
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   // 席の画面の「顔の登録」(alc-app#975、2026-12-13 ユーザー決定。上の doc)
