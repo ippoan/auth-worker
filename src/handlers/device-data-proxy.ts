@@ -288,7 +288,7 @@ const PHONE_SHARE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * (どれも `GET /api/employees` で既に見える)。携帯の登録は、1 回限りのコードを出す口
  * (`POST /api/employee-phones/register-codes`) だけを開ける (Refs ippoan/alc-app#1250)。キオスクが免許証と顔認証で本人を
  * 確かめてから呼ぶ。サーバーはその確認を見ないので、信頼の置き方は IC カードの登録 (`POST /api/timecard/cards`) と同じ。
- * 携帯の一覧と削除は開けない。**この 3 本だけ**。値と検算は運行管理者席の鍵にも開ける (`TENKO_MANAGER_ROUTES`)、コードを出す口はキオスクの鍵だけ
+ * 携帯の一覧と削除は開けない。**この 3 本だけ**。値と検算は運行管理者席と血圧測定台の鍵にも開ける (`TENKO_MANAGER_ROUTES`・`BP_STATION_ROUTES`)、コードを出す口はキオスクの鍵だけ
  */
 const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/employees$/ },
@@ -787,6 +787,9 @@ const DEV_EXTRA_GET_ROUTES: ReadonlyMap<string, ReadonlyArray<RegExp>> = new Map
  * どちらも `KIOSK_ROUTES` に在る口で、新しい種類の到達面ではない。
  */
 const BP_STATION_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
+  // かざした携帯 (社員アプリ) で測る人を決める: 携帯に聞く値と、答えの検算 (KIOSK_ROUTES の doc。Refs ippoan/alc-app#1250)
+  { method: "GET", pattern: /^\/api\/phone-tenko\/values$/ },
+  { method: "POST", pattern: /^\/api\/phone-tenko\/verify$/ },
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/employees\/face-data$/ },

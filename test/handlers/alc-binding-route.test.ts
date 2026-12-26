@@ -4323,13 +4323,13 @@ describe("携帯で点呼の登録と検算 → ALC_PEOPLE binding (Refs ippoan/
     }
   });
 
-  it("端末用: 値・検算はキオスクと運行管理者席の鍵、登録のコードはキオスクの鍵だけが届く。携帯の一覧と削除はどの端末の鍵でも、ほかの鍵では全部 403", async () => {
+  it("端末用: 値・検算はキオスク・運行管理者席・血圧測定台の鍵、登録のコードはキオスクの鍵だけが届く。携帯の一覧と削除はどの端末の鍵でも、ほかの鍵では全部 403", async () => {
     const { people, env } = setupPeople();
     for (const role of DEVICE_ROLES) {
       for (const [path, method, only] of ROWS) {
         people.fetch.mockClear();
         const res = await handleDeviceDataProxy(await deviceReq(path, method, role, { "X-User-Role": "admin" }), env);
-        const ok = only === "device" ? role === DEVICE_ROLE_KIOSK || role === DEVICE_ROLE_TENKO_MANAGER : role === DEVICE_ROLE_KIOSK && path === CODES;
+        const ok = only === "device" ? role === DEVICE_ROLE_KIOSK || role === DEVICE_ROLE_TENKO_MANAGER || role === DEVICE_ROLE_BP_STATION : role === DEVICE_ROLE_KIOSK && path === CODES;
         expect(res.status, `${role} ${method} ${path}`).toBe(ok ? 200 : 403);
         expect(people.fetch).toHaveBeenCalledTimes(ok ? 1 : 0);
         if (!ok) continue;
