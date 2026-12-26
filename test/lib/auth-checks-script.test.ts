@@ -25,12 +25,27 @@ describe("scripts/auth-checks", () => {
     expect((await run({ t: 401 }, table, "t")).failed.map((f: { rule: string }) => f.rule)).toEqual(["accept"]);
   });
 
+  it("skips services the environment does not have, and Japan-only hosts unless asked", async () => {
+    const table = { refuse: { auth: ["GET /a/*"], elsewhere: ["GET /b"] }, refuseFromJapan: { auth: ["GET /c"] } };
+    expect((await run({ false: 401, true: 401 }, table)).total).toBe(1);
+    const all = await runChecks(hosts, table, { fromJapan: true, sendFn: async () => 401 });
+    expect(all).toEqual({ total: 2, failed: [] });
+  });
+
+  it("never lists a route as both public and key-protected", () => {
+    const keyed: Record<string, string[]> = { ...config.refuse, ...config.refuseFromJapan };
+    for (const [service, routes] of Object.entries(config.public)) {
+      expect(routes.filter((r) => keyed[service]?.includes(r))).toEqual([]);
+    }
+  });
+
   it("lists every route once, as METHOD /path", () => {
-    for (const services of [config.refuse, config.accept, config.refuseWrite]) {
-      for (const [service, routes] of Object.entries(services)) {
-        expect(Object.keys(config.hosts.prod)).toContain(service);
+    const services = Object.values(config.hosts).flatMap((h) => Object.keys(h));
+    for (const table of [config.refuse, config.refuseFromJapan, config.accept, config.refuseWrite, config.public]) {
+      for (const [service, routes] of Object.entries(table)) {
+        if (service !== "*") expect(services).toContain(service);
         expect(new Set(routes).size).toBe(routes.length);
-        for (const r of routes) expect(r).toMatch(/^(GET|POST|PUT|DELETE|WS) \/\S+$/);
+        for (const r of routes) expect(r).toMatch(/^(GET|POST|PUT|DELETE|OPTIONS|WS) \/\S*$/);
       }
     }
   });

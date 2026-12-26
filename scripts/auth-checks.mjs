@@ -9,6 +9,14 @@
 // 環境変数 AUTH_CHECK_TOKEN に読み取り専用の正しい鍵 (staging の POST /api/ci/staging-token が出す) が
 // あるときは、accept の口 (読むだけ) が通り、refuseWrite の口 (書き込み) が断ることも見る。
 //
+// 末尾の * は「その下すべて」。テストでは * を auth-check に置き換えて 1 回だけ送る (その下がまとめて 1 か所で
+// 認証されている口にだけ使う)。
+//
+// refuseFromJapan: WAF が国外を止める host の口。CI は国外から動くので飛ばし、国内の PC で
+// AUTH_CHECK_FROM_JAPAN=1 を付けて動かしたときだけ確かめる。
+// public: 鍵なしで使えるのが仕様の口。テストはせず、朝の WAF 通知が「問題なし」と判定するのに使う。
+// 画面のページは、枠だけを返してデータを含まないことを確かめてから載せる。
+//
 // refuse に載せてよいのは、断るまでに書き込み・送信が起きない口だけ (本番へ毎日送る)。
 // Worker のログでは User-Agent が ippoan-auth-check で始まる分がこのテスト。
 import { randomBytes } from "node:crypto";
@@ -33,7 +41,8 @@ const BAD_KEYS = Object.fromEntries(Object.entries(CONFIG.badKey.headers).map(([
 /** 1 回送って status を返す (0 = つながらない)。key: false = 鍵なし / true = 偽の鍵 / 文字列 = その Bearer token。 */
 export function send(host, route, key, run = "manual") {
   const bad = key === true;
-  const [kind, path] = route.split(" ");
+  const [kind, pattern] = route.split(" ");
+  const path = pattern.replace(/\*$/, "auth-check");
   const ws = kind === "WS";
   const data = ws || kind === "GET" ? undefined : JSON.stringify(key ? CONFIG.badKey.body : {});
   const headers = {
@@ -67,11 +76,16 @@ const RULES = {
   refuseWrite: { keys: (token) => [token], pass: ([s]) => s === 401 || s === 403, want: "読み取り専用の鍵の書き込みを断る" },
 };
 
+RULES.refuseFromJapan = RULES.refuse;
+
 /** 全部の口を確かめ、期待と違った口を返す。token が無ければ、鍵の要る表は飛ばす。 */
-export async function runChecks(hosts, tables, { token, run, sendFn = send } = {}) {
+export async function runChecks(hosts, tables, { token, run, fromJapan = false, sendFn = send } = {}) {
   const queue = Object.entries(tables)
-    .filter(([rule]) => rule in RULES && (token || rule === "refuse"))
-    .flatMap(([rule, routes]) => Object.entries(routes).flatMap(([service, list]) => list.map((route) => ({ rule, host: hosts[service], route }))));
+    .filter(([rule]) => rule in RULES && (rule === "refuse" || (rule === "refuseFromJapan" ? fromJapan : token)))
+    .flatMap(([rule, routes]) => Object.entries(routes)
+      // その環境に無い service は飛ばす
+      .filter(([service]) => hosts[service])
+      .flatMap(([service, list]) => list.map((route) => ({ rule, host: hosts[service], route }))));
   const total = queue.length;
   const failed = [];
   await Promise.all(Array.from({ length: 8 }, async () => {
@@ -89,7 +103,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const env = process.argv[2];
   if (!CONFIG.hosts[env]) throw new Error("usage: node scripts/auth-checks.mjs <staging|prod>");
   const run = process.env.GITHUB_RUN_ID ? `github-${process.env.GITHUB_RUN_ID}` : "manual";
-  const { total, failed } = await runChecks(CONFIG.hosts[env], CONFIG, { token: process.env.AUTH_CHECK_TOKEN, run });
+  const { total, failed } = await runChecks(CONFIG.hosts[env], CONFIG, { token: process.env.AUTH_CHECK_TOKEN, run, fromJapan: process.env.AUTH_CHECK_FROM_JAPAN === "1" });
   for (const f of failed) console.log(`::error::${f.host} ${f.route} — 応答 ${f.got.join(" / ")} (期待: ${RULES[f.rule].want})`);
   console.log(`${env}: ${total - failed.length} / ${total} 口が期待どおり${process.env.AUTH_CHECK_TOKEN ? "" : " (正しい鍵は未確認)"}`);
   process.exitCode = failed.length > 0 ? 1 : 0;
