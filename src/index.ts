@@ -126,7 +126,7 @@ import {
   handleDeviceSetupSite,
   handleDeviceSetupLatest,
 } from "./handlers/device-setup";
-import { handleDeviceSetupVeinPage } from "./handlers/device-setup-vein";
+import { handleDeviceSetupC6Page, handleDeviceSetupVeinPage } from "./handlers/device-setup-vein";
 import {
   handleMakerCertificationAttachment,
   handleMakerCertificationData,
@@ -947,6 +947,9 @@ export default {
           // Vein Station を運行者端末として用意する 1 本道のページ (Refs #776)。
           case "/device/setup/vein":
             return await handleDeviceSetupVeinPage(request, env);
+          // Station C6 (指静脈の無い ESP32-C6 の端末) を運行者端末として用意する 1 本道のページ。
+          case "/device/setup/c6":
+            return await handleDeviceSetupC6Page(request, env);
           // 登録済みデバイス一覧 (cookie session、ページの表示用)。
           case "/device/setup/list":
             return await handleDeviceSetupList(request, env);

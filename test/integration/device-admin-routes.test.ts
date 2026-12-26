@@ -32,6 +32,7 @@ const json = (method: "GET" | "POST", path: string): Guarded => ({ method, path,
 const GUARDED: Guarded[] = [
   { method: "GET", path: "/device/setup", kind: "page", anonymous: 302 },
   { method: "GET", path: "/device/setup/vein", kind: "page", anonymous: 302 },
+  { method: "GET", path: "/device/setup/c6", kind: "page", anonymous: 302 },
   { method: "GET", path: "/device/pair/approve", kind: "page", anonymous: 302 },
   { method: "POST", path: "/device/pair/approve", kind: "page", anonymous: 401 },
   { method: "GET", path: "/device/browsers", kind: "page", anonymous: 302 },
