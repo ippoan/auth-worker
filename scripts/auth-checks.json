@@ -16,7 +16,6 @@
       "recorder": "alc-recorder.ippoan.org",
       "signaling": "alc-signaling.ippoan.org",
       "ci": "ci-dashboard.ippoan.org",
-      "hook": "github-webhook-worker.mtamaramu.com",
       "cdp": "cdp-relay.ippoan.org",
       "web": "alc.ippoan.org",
       "tenkoBook": "tenko-book.ippoan.org",
@@ -178,9 +177,6 @@
       "POST /webhooks/release-wave/frontend-test-report",
       "POST /webhooks/release-wave/pending-release",
       "POST /webhooks/release-wave/traffic-report"
-    ],
-    "hook": [
-      "POST /webhook"
     ]
   },
   "refuseFromJapan": {
@@ -326,10 +322,6 @@
     ],
     "cdp": [
       "GET /"
-    ],
-    "hook": [
-      "GET /health",
-      "POST /verify"
     ]
   }
 }
