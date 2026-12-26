@@ -50,7 +50,7 @@ describe("getBotAccess", () => {
       createMockEnv({ ALC_LINEWORKS: lw.fetcher }),
       token,
       "bc-1",
-      "board.read",
+      { write: false, scope: "board.read" },
     );
     expect(bot).toEqual({ accessToken: "at-1", botId: "bid" });
     expect(lw.calls).toHaveLength(1);
@@ -70,14 +70,14 @@ describe("getBotAccess", () => {
 
   it("defaults scope to bot (Rich Menu)", async () => {
     const lw = lineworksBinding(ok);
-    await getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc-1");
+    await getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc-1", { write: true });
     expect(JSON.parse(String(lw.calls[0]!.init.body)).scope).toBe("bot");
   });
 
   it("refuses an unverifiable token without calling the worker", async () => {
     const lw = lineworksBinding(ok);
     await expect(
-      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), "not-a-jwt", "bc1"),
+      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), "not-a-jwt", "bc1", { write: true }),
     ).rejects.toThrow("Unauthorized");
     expect(lw.calls).toEqual([]);
   });
@@ -86,14 +86,24 @@ describe("getBotAccess", () => {
     const lw = lineworksBinding(ok);
     const userToken = makeJwt(TEST_JWT_SECRET, { tenant_id: "tenant-1", role: "user" });
     await expect(
-      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), userToken, "bc1"),
+      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), userToken, "bc1", { write: true }),
     ).rejects.toThrow("Forbidden");
     expect(lw.calls).toEqual([]);
   });
 
+  it("refuses a device token, and a read-only token when writing", async () => {
+    const lw = lineworksBinding(ok);
+    const e = createMockEnv({ ALC_LINEWORKS: lw.fetcher });
+    const make = (claims: Record<string, unknown>) => makeJwt(TEST_JWT_SECRET, { tenant_id: "tenant-1", ...claims });
+    await expect(getBotAccess(e, make({ aud: "device" }), "bc1", { write: false })).rejects.toThrow("Unauthorized");
+    await expect(getBotAccess(e, make({ token_kind: "dev" }), "bc1", { write: true })).rejects.toThrow("Unauthorized");
+    expect(lw.calls).toEqual([]);
+    await expect(getBotAccess(e, make({ token_kind: "dev" }), "bc1", { write: false })).resolves.toBeDefined();
+  });
+
   it("throws when ALC_LINEWORKS is not bound (no fallback to rust)", async () => {
     const f = stubGlobalFetch();
-    await expect(getBotAccess(env, token, "bc1")).rejects.toThrow("LINE WORKS worker not bound");
+    await expect(getBotAccess(env, token, "bc1", { write: true })).rejects.toThrow("LINE WORKS worker not bound");
     expect(f).not.toHaveBeenCalled();
   });
 
@@ -105,7 +115,7 @@ describe("getBotAccess", () => {
     [502, { error: "upstream_error", message: "token: 400 (code invalid_client)" }, "Failed to get LINE WORKS token: 502 upstream_error"],
   ])("maps a %i from the token endpoint to an error with its code only", async (status, body, msg) => {
     const lw = lineworksBinding(() => json(body, status));
-    const p = getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc1");
+    const p = getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc1", { write: true });
     await expect(p).rejects.toThrow(msg);
     // 上流の message (本文) は載せない
     await expect(p).rejects.not.toThrow("invalid_client");
@@ -113,14 +123,14 @@ describe("getBotAccess", () => {
 
   it("maps a non-JSON failure body to the status alone", async () => {
     const lw = lineworksBinding(() => new Response("Failed to deserialize", { status: 422 }));
-    const p = getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "not-a-uuid");
+    const p = getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "not-a-uuid", { write: true });
     await expect(p).rejects.toThrow(/^Failed to get LINE WORKS token: 422$/);
   });
 
   it("rejects a 200 without access_token / bot_id", async () => {
     const lw = lineworksBinding(() => json({ access_token: "at-1" }));
     await expect(
-      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc1"),
+      getBotAccess(createMockEnv({ ALC_LINEWORKS: lw.fetcher }), token, "bc1", { write: true }),
     ).rejects.toThrow("Failed to get LINE WORKS token: malformed response");
   });
 });

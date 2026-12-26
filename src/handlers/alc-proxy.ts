@@ -37,7 +37,7 @@ import {
   isUnsafeBackendPath,
   resolveAlcBinding,
 } from "../lib/alc-backend-route";
-import { DEVICE_ROLES } from "../lib/device";
+import { isDeviceToken } from "../lib/device";
 import { isDeveloperGoogleSession } from "../lib/developer";
 import { handleSessionPath } from "../lib/alc-session";
 import { handleWebhookUrlPath, WEBHOOK_URL_PATH } from "../lib/lineworks-hook-id";
@@ -191,7 +191,7 @@ export async function handleAlcProxy(request: Request, env: Env): Promise<Respon
   //      `record.role` は `normalizeDeviceRole` の allowlist を通った値なので
   //      `role ∈ DEVICE_ROLES` ⟺ device JWT が成り立つ。browser JWT の role は
   //      `admin` / `member` で重ならない。
-  if (payload.aud !== undefined || DEVICE_ROLES.has(role)) {
+  if (isDeviceToken(payload)) {
     return jsonError(401, "Unauthorized");
   }
   if (!(await checkOrgAccess(env, origin, tenantId, email))) return jsonError(401, "Unauthorized");

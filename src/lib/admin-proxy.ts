@@ -22,22 +22,34 @@ import {
   isUnsafeBackendPath,
   resolveAlcBinding,
 } from "./alc-backend-route";
-import { verifyJwt } from "./jwt";
+import { isDeviceToken } from "./device";
+import { type JwtPayload, verifyJwt } from "./jwt";
 import { resolveSecret } from "./secret";
 
 /**
+ * 管理用の API で受けてよい token か。同じ `JWT_SECRET` で署名した別用途の token を通さないための検査で、
+ * 端末用の token は常に、開発用・端末ログインの token (`token_kind`) は書き込みのときに断る
+ * (alc-proxy と同じ線)。
+ */
+export function isAdminApiToken(claims: JwtPayload, write: boolean): boolean {
+  if (isDeviceToken(claims)) return false;
+  return !(write && (claims.token_kind === "dev" || claims.token_kind === "device-key"));
+}
+
+/**
  * token を `JWT_SECRET` (+ WORKER_ENV) で検証し、rust admin route へ転送する
- * identity ヘッダ群を返す。検証失敗 (署名 / exp / env 不一致) は null → caller は 401。
+ * identity ヘッダ群を返す。検証失敗 (署名 / exp / env 不一致) と、受けてはいけない token
+ * (`isAdminApiToken`) は null → caller は 401。`write` は呼び手が必ず書く (書き込みの口なら true)。
  */
 export async function buildAdminForwardHeaders(
   token: string,
   env: Env,
   event: string,
-  extra?: Record<string, string>,
+  opts: { write: boolean; extra?: Record<string, string> },
 ): Promise<Record<string, string> | null> {
   const secret = await resolveSecret(env.JWT_SECRET);
   const claims = secret ? await verifyJwt(token, secret, env.WORKER_ENV) : null;
-  if (!claims) {
+  if (!claims || !isAdminApiToken(claims, opts.write)) {
     if (env.DEBUG === "true") {
       console.log(
         JSON.stringify({
@@ -55,7 +67,7 @@ export async function buildAdminForwardHeaders(
     "X-User-ID": String(claims.sub ?? ""),
     "X-User-Email": String(claims.email ?? ""),
     "X-User-Role": String(claims.role ?? ""),
-    ...(extra ?? {}),
+    ...(opts.extra ?? {}),
   };
   if (env.DEBUG === "true") {
     console.log(

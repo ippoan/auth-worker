@@ -703,7 +703,7 @@ const TOOLS: ToolDef[] = [
       const botConfigId = await pickLineworksBotConfigId(ctx.env, minted.token);
       if (!botConfigId) throw new Error("no enabled LINE WORKS bot config for this tenant");
       // access token (alc-lineworks が出す) は worksApiGet に渡すだけ。応答にもログにも出さない。
-      const bot = await getBotAccess(ctx.env, minted.token, botConfigId, target.scope);
+      const bot = await getBotAccess(ctx.env, minted.token, botConfigId, { write: false, scope: target.scope });
       const res = await worksApiGet(bot.accessToken, target.url);
       const text = await res.text();
       if (text.length > LINEWORKS_GET_BODY_MAX) {

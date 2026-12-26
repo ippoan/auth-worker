@@ -266,6 +266,16 @@ export const HUB_TOKEN_ELIGIBLE_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * 端末に渡した JWT か。`aud` は device / hub / cam-relay などの端末用の token だけに付き、ブラウザの
+ * session と dev-login の token には付かない。role も見るのは、`aud` が付く前に発行した分のため。
+ * 画面・管理用の API は、これが true の token を受けない (alc-proxy・admin-proxy が使う)。
+ */
+export function isDeviceToken(claims: Readonly<Record<string, unknown>>): boolean {
+  const { aud, role } = claims;
+  return aud !== undefined || (typeof role === "string" && DEVICE_ROLES.has(role));
+}
+
+/**
  * 受け取った role 文字列を allowlist で検証して返す。未知 / 空は既定 (`DEVICE_ROLE`)。
  * device JWT の role は blast radius を決めるので、外部入力をそのまま信用せず必ず通す。
  */

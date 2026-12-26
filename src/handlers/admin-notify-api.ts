@@ -48,11 +48,11 @@ export async function handleAdminNotifyApi(
   const token = extractToken(request);
   if (!token) return jsonError("Unauthorized", 401);
 
-  const headers = await buildAdminForwardHeaders(token, env, "admin_notify_api");
-  if (!headers) return jsonError("Unauthorized", 401);
-
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
+  const headers = await buildAdminForwardHeaders(token, env, "admin_notify_api", { write: hasBody });
+  if (!headers) return jsonError("Unauthorized", 401);
+
   let body: string | undefined;
   if (hasBody) {
     body = await request.text();

@@ -48,7 +48,7 @@ export async function handleRichMenuList(
   console.log(JSON.stringify({ event: "richmenu_list", botConfigId: body.botConfigId }));
 
   try {
-    const bot = await getBotAccess(env, token, body.botConfigId);
+    const bot = await getBotAccess(env, token, body.botConfigId, { write: false });
     const [richmenus, defaultMenu] = await Promise.all([
       listRichMenus(bot),
       getDefaultRichMenu(bot),
@@ -104,7 +104,7 @@ export async function handleRichMenuCreate(
   );
 
   try {
-    const bot = await getBotAccess(env, token, body.botConfigId);
+    const bot = await getBotAccess(env, token, body.botConfigId, { write: true });
     const menu = await createRichMenu(bot, {
       richmenuName: body.richmenuName,
       size: body.size,
@@ -147,7 +147,7 @@ export async function handleRichMenuDelete(
   );
 
   try {
-    const bot = await getBotAccess(env, token, body.botConfigId);
+    const bot = await getBotAccess(env, token, body.botConfigId, { write: true });
     await deleteRichMenu(bot, body.richmenuId);
     return jsonResponse({ success: true });
   } catch (err) {
@@ -204,7 +204,7 @@ export async function handleRichMenuImageUpload(
   );
 
   try {
-    const bot = await getBotAccess(env, token, botConfigId);
+    const bot = await getBotAccess(env, token, botConfigId, { write: true });
     const imageData = await imageFile.arrayBuffer();
     await uploadImage(bot, richmenuId, imageData, fileName);
     return jsonResponse({ success: true });
@@ -244,7 +244,7 @@ export async function handleRichMenuDefaultSet(
   );
 
   try {
-    const bot = await getBotAccess(env, token, body.botConfigId);
+    const bot = await getBotAccess(env, token, body.botConfigId, { write: true });
     await setDefaultRichMenu(bot, body.richmenuId);
     return jsonResponse({ success: true });
   } catch (err) {
@@ -275,7 +275,7 @@ export async function handleRichMenuDefaultDelete(
   );
 
   try {
-    const bot = await getBotAccess(env, token, body.botConfigId);
+    const bot = await getBotAccess(env, token, body.botConfigId, { write: true });
     await deleteDefaultRichMenu(bot);
     return jsonResponse({ success: true });
   } catch (err) {

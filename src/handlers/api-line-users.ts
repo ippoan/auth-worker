@@ -47,7 +47,7 @@ export async function handleLineUsersList(
 
   console.log(JSON.stringify({ event: "line_users_list" }));
 
-  const headers = await buildAdminForwardHeaders(token, env, "line_users_list");
+  const headers = await buildAdminForwardHeaders(token, env, "line_users_list", { write: false });
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
 
   const resp = await fetchAdminBackend(env, "/api/notify/recipients", "", {
@@ -87,7 +87,7 @@ export async function handleLineUserDelete(
 
   console.log(JSON.stringify({ event: "line_user_delete", id }));
 
-  const headers = await buildAdminForwardHeaders(token, env, "line_user_delete");
+  const headers = await buildAdminForwardHeaders(token, env, "line_user_delete", { write: true });
   if (!headers) return jsonResponse({ error: "Unauthorized" }, 401);
 
   const resp = await fetchAdminBackend(
