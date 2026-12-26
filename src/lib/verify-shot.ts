@@ -162,6 +162,12 @@ async function openVerifiedPage(
 ): Promise<{ page: Awaited<ReturnType<typeof browser.newPage>>; accessHops: number }> {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 800 });
+  // 目印: 朝の WAF 通知が、外からのアクセスと画面確認を見分けて別の表に分ける。
+  // 目印のためだけなので、対応していないエンジン (beta の kitesurf など) でも画面確認は続ける。
+  await browser
+    .userAgent()
+    .then((ua) => page.setUserAgent(`${ua} ippoan-verify/1.0`))
+    .catch(() => undefined);
   await page.setCookie({
     name: "logi_auth_token",
     value: cookieValue,
