@@ -589,6 +589,11 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   // 運行管理者の略称 (一覧と登録。Refs ippoan/alc-app#1196)
   { method: "GET", pattern: /^\/api\/tenko\/manager-short-names$/ },
   { method: "PUT", pattern: /^\/api\/tenko\/manager-short-names$/ },
+  // 遠隔点呼の乗務員ごとの指示事項 (点呼受付の一覧・登録・更新・削除。Refs ippoan/alc-app#1317)
+  { method: "GET", pattern: /^\/api\/tenko\/employee-instructions$/ },
+  { method: "POST", pattern: /^\/api\/tenko\/employee-instructions$/ },
+  { method: "PUT", pattern: new RegExp(`^/api/tenko/employee-instructions/${UUID_SEGMENT}$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/tenko/employee-instructions/${UUID_SEGMENT}$`) },
   // 運行管理者の勤務割 (勤務の型の一覧・登録・更新・削除と、日ごとの割り当て。Refs ippoan/alc-app#1196)
   { method: "GET", pattern: /^\/api\/tenko\/manager-shifts$/ },
   { method: "POST", pattern: /^\/api\/tenko\/manager-shifts$/ },

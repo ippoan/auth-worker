@@ -645,6 +645,10 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
       { method: "PUT", path: "/api/tenko/measurement-marks" },
       { method: "POST", path: "/api/tenko/measurement-marks/lookup" },
       { method: "PUT", path: "/api/tenko/sheet-runs" },
+      // 遠隔点呼の指示事項の登録は運行管理者席の鍵だけ
+      { method: "GET", path: "/api/tenko/employee-instructions" },
+      { method: "POST", path: "/api/tenko/employee-instructions" },
+      { method: "DELETE", path: "/api/tenko/employee-instructions/11111111-2222-3333-4444-555555555555" },
       { method: "POST", path: "/api/tenko/sessions/22222222-2222-2222-2222-222222222222/close-interrupted" },
       // 会社の携帯の一覧 (電話番号が並ぶ) は端末に開けない
       { method: "GET", path: "/api/company-phones" },
@@ -1318,6 +1322,11 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
     { method: "PUT", path: "/api/tenko/sheet-runs" },
     { method: "GET", path: "/api/tenko/manager-short-names" },
     { method: "PUT", path: "/api/tenko/manager-short-names" },
+    // 遠隔点呼の乗務員ごとの指示事項 (Refs ippoan/alc-app#1317)
+    { method: "GET", path: "/api/tenko/employee-instructions" },
+    { method: "POST", path: "/api/tenko/employee-instructions" },
+    { method: "PUT", path: `/api/tenko/employee-instructions/${MID}` },
+    { method: "DELETE", path: `/api/tenko/employee-instructions/${MID}` },
     // 運行管理者の勤務割 (Refs ippoan/alc-app#1196)
     { method: "GET", path: "/api/tenko/manager-shifts" },
     { method: "POST", path: "/api/tenko/manager-shifts" },
@@ -1453,6 +1462,9 @@ describe("device-tenko-manager role (運行管理者席、Refs ippoan/alc-app#33
   it("運行管理者の鍵: 勤務割は表の method と UUID の {id} だけ (別 method・UUID でない id・余りの path は 403)", async () => {
     const fetchMock = okFetch();
     for (const [method, path] of [
+      ["PUT", "/api/tenko/employee-instructions"],
+      ["GET", `/api/tenko/employee-instructions/${MID}`],
+      ["DELETE", "/api/tenko/employee-instructions/not-a-uuid"],
       ["PUT", "/api/tenko/manager-shifts"],
       ["DELETE", "/api/tenko/manager-shifts"],
       ["GET", `/api/tenko/manager-shifts/${MID}`],

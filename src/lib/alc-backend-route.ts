@@ -763,6 +763,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/tenko/sheet-runs", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
   // 運行管理者の略称 (一覧と登録。Refs ippoan/alc-app#1196)
   { match: "exact", path: "/api/tenko/manager-short-names", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "PUT"], device: ["GET", "PUT"] } },
+  // 遠隔点呼の乗務員ごとの指示事項 (点呼受付の一覧・登録、1 件の更新・削除。Refs ippoan/alc-app#1317)
+  { match: "exact", path: "/api/tenko/employee-instructions", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET", "POST"] } },
+  { match: "pattern", pattern: /^\/api\/tenko\/employee-instructions\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["PUT", "DELETE"], device: ["PUT", "DELETE"] } },
   // 運行管理者の勤務割 (勤務の型の一覧・登録、1 件の更新・削除、日ごとの割り当て。Refs ippoan/alc-app#1196)
   { match: "exact", path: "/api/tenko/manager-shifts", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["GET", "POST"], device: ["GET", "POST"] } },
   { match: "pattern", pattern: /^\/api\/tenko\/manager-shifts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { browser: ["PUT", "DELETE"], device: ["PUT", "DELETE"] } },
