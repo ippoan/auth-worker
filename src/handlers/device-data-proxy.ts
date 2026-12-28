@@ -594,6 +594,8 @@ const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> =
   { method: "POST", pattern: /^\/api\/tenko\/employee-instructions$/ },
   { method: "PUT", pattern: new RegExp(`^/api/tenko/employee-instructions/${UUID_SEGMENT}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/tenko/employee-instructions/${UUID_SEGMENT}$`) },
+  // その登録 (共通・乗務員ごと) の履歴
+  { method: "GET", pattern: /^\/api\/tenko\/instruction-history$/ },
   // 運行管理者の勤務割 (勤務の型の一覧・登録・更新・削除と、日ごとの割り当て。Refs ippoan/alc-app#1196)
   { method: "GET", pattern: /^\/api\/tenko\/manager-shifts$/ },
   { method: "POST", pattern: /^\/api\/tenko\/manager-shifts$/ },

@@ -3792,6 +3792,8 @@ describe("点呼の読み取りと管理 → ALC_TENKO binding (W7a、Refs ippoa
     ["/api/tenko/sheet-runs", "DELETE", []],
     ["/api/tenko/sheet-runs/x", "GET", []],
     ["/api/tenko/employee-instructions", "GET", ["browser", "device"]],
+    ["/api/tenko/instruction-history", "GET", ["browser", "device"]],
+    ["/api/tenko/instruction-history", "POST", []],
     ["/api/tenko/employee-instructions", "POST", ["browser", "device"]],
     ["/api/tenko/employee-instructions", "PUT", []],
     ["/api/tenko/employee-instructions/11111111-2222-3333-4444-555555555555", "PUT", ["browser", "device"]],
