@@ -490,6 +490,9 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     // 遠隔点呼の通話の録画を上げる (POST だけ。Refs ippoan/alc-app#870)
     { method: "POST", path: "/api/tenko-call-recordings/33333333-3333-3333-3333-333333333333" },
     { method: "GET", path: "/api/tenko/schedules/pending/emp-1" },
+    // 携帯の橋渡しをつないだキオスクが着信を残す (書くだけ)
+    { method: "PUT", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+    { method: "POST", path: "/api/tenko/phone-calls/history" },
     { method: "POST", path: "/api/tenko/sessions/start" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/medical" },
     { method: "PUT", path: "/api/tenko/sessions/s-1/self-declaration" },
@@ -627,6 +630,14 @@ describe("device-kiosk role (method + path 許可表、Refs ippoan/alc-app#227)"
     const cases: ReadonlyArray<{ method: string; path: string }> = [
       { method: "POST", path: "/api/tenko/sessions/s-1/resume" },
       { method: "POST", path: "/api/tenko/sessions/s-1/close-interrupted" },
+      // 着信履歴を読む・手で足す・書き直す・消す・電話帳は運行管理者席の鍵だけ
+      { method: "GET", path: "/api/tenko/phone-calls" },
+      { method: "POST", path: "/api/tenko/phone-calls" },
+      { method: "PATCH", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+      { method: "DELETE", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555" },
+      { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/positions" },
+      { method: "GET", path: "/api/tenko/phone-calls/phone-book" },
+      { method: "PUT", path: "/api/tenko/phone-call-phones/02:00:00:00:00:0a" },
       // 着信の番号の持ち主を引く・社員と結び付けるのは運行管理者席の鍵だけ
       { method: "GET", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/lineworks-owner" },
       { method: "POST", path: "/api/tenko/phone-calls/11111111-2222-3333-4444-555555555555/link" },
