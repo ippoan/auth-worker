@@ -101,6 +101,8 @@ const PHONE_SHARE_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/company-phones\/[0-9a-f-]{36}\/events$/i },
 ];
 
+const UUID_SEGMENT = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
 /**
  * `device-kiosk` role (alc-app キオスク端末) 専用の method + path 許可表
  * (ippoan/alc-app#227)。`ROLE_PATH_ALLOWLIST` は method を見ない設計だが、
@@ -297,6 +299,10 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/phone-tenko\/values$/ },
   { method: "POST", pattern: /^\/api\/phone-tenko\/verify$/ },
   { method: "POST", pattern: /^\/api\/employee-phones\/register-codes$/ },
+  // 携帯の橋渡し (ESP32) をつないだキオスクが、着信を自動で残す 2 本だけ (書くだけ。一覧・書き直し・削除・電話帳は席の鍵だけ)。
+  // 本文が `relink` の history は alc-tenko-worker が断る
+  { method: "PUT", pattern: new RegExp(`^/api/tenko/phone-calls/${UUID_SEGMENT}$`) },
+  { method: "POST", pattern: /^\/api\/tenko\/phone-calls\/history$/ },
   { method: "POST", pattern: /^\/api\/employees\/lookup$/ },
   { method: "GET", pattern: /^\/api\/employees\/by-code\/[^/]+$/ },
   { method: "GET", pattern: /^\/api\/employees\/face-data$/ },
@@ -528,7 +534,6 @@ const KIOSK_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
  * ({@link isBugReportNoticeGroup}。Refs ippoan/alc-app#1182)。`group` が 1 つでも bug-report (大文字小文字を
  * 無視) なら拒む — 重ねた `group` や大文字違いで alc-notify-worker の解釈とずれても席から届かない。
  */
-const UUID_SEGMENT = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const TENKO_MANAGER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/tenko\/schedules$/ },
   { method: "POST", pattern: /^\/api\/tenko\/schedules$/ },
