@@ -133,7 +133,7 @@ describe("handleDeviceSetupVeinPage — developer (開発者の Google session)"
     expect(setup).toContain(`href="${ISSUER}/device/setup/vein"`);
   });
 
-  it("script は読み込み時に無い要素 (1:1 照合・試し用の登録・鍵の一覧) に触れずに動く", async () => {
+  it("script は読み込み時に無い要素 (1:1 照合・試し用の登録) に触れずに動く", async () => {
     const { listeners, els } = loadScript(await page(DEV_GOOGLE));
     expect([...listeners.keys()].sort()).toEqual(
       [
@@ -437,6 +437,9 @@ interface FakeEl {
   style: Record<string, string>;
   scrollTop: number;
   scrollHeight: number;
+  children: FakeEl[];
+  appendChild: (child: FakeEl) => void;
+  replaceChildren: (...children: FakeEl[]) => void;
   addEventListener: (type: string, fn: Handler) => void;
 }
 
@@ -447,35 +450,45 @@ function loadScript(
     requestPort?: () => Promise<unknown>;
     fetch?: (url: string, init: { body: string }) => Promise<unknown>;
     serial?: FakeSerial;
+    /** 鍵の一覧 (GET /device/setup/alarm-keys) の応答。fetch には一覧の要求を渡さない */
+    keyList?: () => Promise<unknown>;
   } = {},
 ) {
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
   const listeners = new Map<string, Handler>();
   const els = new Map<string, FakeEl>();
+  const makeEl = (id: string): FakeEl => {
+    const el: FakeEl = {
+      id,
+      value: html.match(new RegExp(`id="${id}" value="([^"]*)"`))?.[1] ?? "",
+      disabled: false,
+      textContent: "",
+      innerHTML: "",
+      style: {},
+      scrollTop: 0,
+      scrollHeight: 0,
+      children: [],
+      appendChild: (child) => void el.children.push(child),
+      replaceChildren: (...children) => void (el.children = children),
+      addEventListener: (type, fn) => listeners.set(`${id}:${type}`, fn),
+    };
+    return el;
+  };
   const getElementById = (id: string): FakeEl | null => {
     if (!ids.has(id)) return null;
-    if (!els.has(id)) {
-      els.set(id, {
-        id,
-        value: html.match(new RegExp(`id="${id}" value="([^"]*)"`))?.[1] ?? "",
-        disabled: false,
-        textContent: "",
-        innerHTML: "",
-        style: {},
-        scrollTop: 0,
-        scrollHeight: 0,
-        addEventListener: (type, fn) => listeners.set(`${id}:${type}`, fn),
-      });
-    }
+    if (!els.has(id)) els.set(id, makeEl(id));
     return els.get(id)!;
   };
   const [src] = scriptsOf(html);
   expect(src).toBeTruthy();
   // 末尾で共有の書き直しの処理を返させる (/device/setup と同じ呼び方 = opts 無しを試すため)
   const exported = new Function("document", "navigator", "fetch", "confirm", `${src!}\nreturn { rewriteConnectedDevice };`)(
-    { getElementById },
+    { getElementById, createElement: () => makeEl("") },
     { serial: opts.serial ?? { requestPort: opts.requestPort ?? (async () => null) } },
-    opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })),
+    (url: string, init: { body: string }) =>
+      url === `${ISSUER}/device/setup/alarm-keys`
+        ? (opts.keyList ?? (async () => ({ ok: true, status: 200, json: async () => ({ keys: [] }) })))()
+        : (opts.fetch ?? (async () => ({ ok: false, status: 500, json: async () => ({}) })))(url, init),
     () => true,
   ) as { rewriteConnectedDevice: (dev: boolean, buttons: FakeEl[], labelOf?: () => string, opts?: unknown) => Promise<void> };
   const el = (id: string): FakeEl => getElementById(id)!;
@@ -604,6 +617,58 @@ describe("handleDeviceSetupC6Page — Station C6 (指静脈の無い ESP32-C6 �
     expect(html).not.toContain("vein-stats");
     expect(html).not.toContain("Vein Station を選んで");
     for (const script of scriptsOf(html)) expect(() => new Function(script)).not.toThrow();
+  });
+
+  const keyRow = (label: string, created_at: number, extra: Record<string, unknown> = {}) => ({
+    fingerprint: `fp-${label}`,
+    label,
+    usage: "kiosk",
+    created_at,
+    dev_device: false,
+    ...extra,
+  });
+  const labels = (el: (id: string) => FakeEl) =>
+    el("alarm-keys-body").children.map((tr) => tr.children[0]!.textContent);
+
+  it("登録済みの運行者端末の鍵を新しい順に出す (失効済みとほかの用途は出さない)", async () => {
+    const keys = [
+      keyRow("station-c6-a", 100),
+      keyRow("<b>dev</b>", 300, { dev_device: true }),
+      keyRow("gone", 400, { revoked_at: 500 }),
+      keyRow("desk", 600, { usage: "tenko-manager" }),
+    ];
+    const { el } = loadScript(await c6(DEV_GOOGLE), {
+      keyList: async () => ({ ok: true, status: 200, json: async () => ({ keys }) }),
+    });
+    await vi.waitFor(() => expect(el("alarm-keys-status").textContent).toBe("2 件"));
+    expect(labels(el)).toEqual(["<b>dev</b> (開発用)", "station-c6-a"]);
+    expect(el("alarm-keys-body").children[1]!.children[1]!.textContent).toBe("fp-station-c6-a");
+    expect(el("alarm-keys").style.display).toBe("");
+  });
+
+  it("鍵を付けた後に一覧を読み直す (行は重ならない)", async () => {
+    const keys: unknown[] = [];
+    const { listeners, el } = loadScript(await c6(DEV_GOOGLE), {
+      requestPort: async () => fakePort("old-key").port,
+      keyList: async () => ({ ok: true, status: 200, json: async () => ({ keys }) }),
+      fetch: async () => {
+        keys.push(keyRow("station-c6", 100));
+        return { ok: true, status: 200, json: async () => ({}) };
+      },
+    });
+    await vi.waitFor(() => expect(el("alarm-keys-status").textContent).toBe("登録済みの鍵はありません"));
+    expect(el("alarm-keys").style.display).toBe("none");
+    await listeners.get("rewrite-prod:click")!();
+    await vi.waitFor(() => expect(el("alarm-keys-status").textContent).toBe("1 件"));
+    expect(labels(el)).toEqual(["station-c6"]);
+  });
+
+  it("一覧を読めなくても、理由を出すだけで鍵は付けられる", async () => {
+    const { el } = loadScript(await c6(DEV_GOOGLE), { keyList: async () => ({ ok: false, status: 403 }) });
+    await vi.waitFor(() =>
+      expect(el("alarm-keys-status").textContent).toBe("鍵の一覧を読み込めませんでした: HTTP 403"),
+    );
+    expect(el("rewrite-prod").disabled).toBe(false);
   });
 
   it("開発者の Google ログインでなければ、鍵の手順から先を出さない", async () => {

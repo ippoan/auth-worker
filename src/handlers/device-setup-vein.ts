@@ -5,7 +5,8 @@
  *   1. ファームを焼く — インストーラー (alc-app-s3 の Pages の vein.html / station-c6.html) を新しいタブで開く
  *   2. 運行者端末の鍵 — /device/setup の「接続中の機体を書き直す」の Vein Station と同じ処理
  *      (KEY_ONLY_REWRITES["vein-station"] = 用途 kiosk・ラベル vein-station)。鍵は session の
- *      テナントに登録されるので、テナントとログイン中のメールアドレスをこの手順の上に出す
+ *      テナントに登録されるので、テナントとログイン中のメールアドレスをこの手順の上に出す。
+ *      そのテナントの有効な運行者端末の鍵も一覧で出す (見るだけ。名前の変更と失効は /device/setup)
  *   3. 確かめる — C6 は点呼の画面での確かめ方の案内だけ。Vein は指静脈の照合の数値の「つなぐ」→ 試し用の登録 → 「1:N で照合」→「この ID を消す」→「切る」
  *   4. 完了 — キオスクの点呼の画面を再読み込みする案内
  *
@@ -108,6 +109,13 @@ function guidePage(issuer: string, session: OperatorSession, guide: Guide): stri
 USB の挿し直しを案内し、挿し直されたら自動でやり直します。機体の中で
 署名鍵を作り直し、用途「運行者端末」・下のラベルで上のテナントに登録します。この機体の前の鍵があれば、
 それだけが失効します (ほかの機体の鍵はそのまま)。拠点へ送る機体は「本番」を押してください。</p>
+<h3>登録済みの運行者端末の鍵</h3>
+<p id="alarm-keys-status" class="muted">読み込み中...</p>
+<table id="alarm-keys" style="display:none">
+<thead><tr><th>ラベル</th><th>fingerprint</th><th>登録日</th></tr></thead>
+<tbody id="alarm-keys-body"></tbody>
+</table>
+<p class="muted">失効済みの鍵は出しません。名前の変更と失効は <a href="${escapeHtml(issuer)}/device/setup">デバイス登録</a> で行います。</p>
 <input type="hidden" id="rewrite-kind" value="${guide.rewriteKind}">
 <p><label for="key-label">鍵のラベル (1〜64 文字。拠点を入れると一覧で見分けられます)</label><br>
 <input id="key-label" maxlength="64" placeholder="${guide.labelPlaceholder}" style="font-size:1rem;padding:.4rem .6rem;border:1px solid #ccc;border-radius:.4rem;width:16rem"></p>
@@ -135,6 +143,7 @@ ${guide.check}
 body{font-family:system-ui,sans-serif;max-width:36rem;margin:2.5rem auto;padding:0 1rem;color:#1a1a1a}
 h1{font-size:1.3rem}
 h2{font-size:1.05rem;margin-top:2rem}
+h3{font-size:.95rem;margin:1.2rem 0 .4rem}
 section{border-top:1px solid #e2e5e9;margin-top:1.5rem}
 button{font-size:1rem;padding:.6rem 1.2rem;border-radius:.4rem;border:0;cursor:pointer;background:#1a7f37;color:#fff}
 button:disabled{background:#9ca3af;cursor:default}
@@ -186,9 +195,39 @@ function log(line) {
   logEl.textContent += line + "\\n";
   logEl.scrollTop = logEl.scrollHeight;
 }
-// このページは署名鍵だけを書き (端末の鍵を書く機種は無い)、鍵と端末の一覧も無い
+// このページは署名鍵だけを書き (端末の鍵を書く機種は無い)、端末の一覧も無い
 const PAIRABLE_KINDS = [];
-function loadAlarmKeys() {}
+// 登録済みの運行者端末の鍵 (有効なものだけ) を新しい順に出す。鍵を付けた後は共有の処理がもう一度呼ぶ。
+// 続けて呼ばれても行が重ならないよう、行を作り終えてからまとめて差し替える
+async function loadAlarmKeys() {
+  const statusEl = document.getElementById("alarm-keys-status");
+  const table = document.getElementById("alarm-keys");
+  try {
+    const res = await fetch(ISSUER + "/device/setup/alarm-keys", { credentials: "include" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const keys = ((await res.json()).keys || [])
+      .filter((k) => k.usage === "kiosk" && !k.revoked_at)
+      .sort((a, b) => b.created_at - a.created_at);
+    const rows = keys.map((k) => {
+      const tr = document.createElement("tr");
+      for (const text of [
+        k.label + (k.dev_device ? " (開発用)" : ""),
+        k.fingerprint,
+        new Date(k.created_at * 1000).toLocaleString(),
+      ]) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      return tr;
+    });
+    document.getElementById("alarm-keys-body").replaceChildren(...rows);
+    table.style.display = rows.length ? "" : "none";
+    statusEl.textContent = rows.length ? rows.length + " 件" : "登録済みの鍵はありません";
+  } catch (e) {
+    statusEl.textContent = "鍵の一覧を読み込めませんでした: " + (e && e.message ? e.message : e);
+  }
+}
 function loadDevices() {}
 ${SERIAL_KNOWN_SCRIPT}
 ${guide.veinStats ? VEIN_STATS_SCRIPT : ""}
@@ -215,6 +254,7 @@ keyLabelInput.addEventListener("input", syncKeyLabel);
 // 機体が PING に答えないときは USB の挿し直しを見届けて 1 回やり直す (待つ間は #replug-cancel で打ち切れる)
 const WATCH_REPLUG = { watchReplug: true };
 syncKeyLabel();
+loadAlarmKeys();
 rewriteDevBtn.addEventListener("click", () => rewriteConnectedDevice(true, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG).then(syncKeyLabel));
 rewriteProdBtn.addEventListener("click", () => rewriteConnectedDevice(false, [rewriteDevBtn, rewriteProdBtn], keyLabel, WATCH_REPLUG).then(syncKeyLabel));
 </script>`;
