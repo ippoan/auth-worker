@@ -405,6 +405,57 @@ describe("device-uploader role (carins の車検証 upload、Refs ippoan/nuxt-pw
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // AlcoholChecker の端末登録で出る鍵もこの role (Refs ippoan/alc-app#1340)
+  const SETTINGS = "/api/devices/settings/0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
+  const REPORTS = ["register-fcm-token", "report-version", "report-watchdog"].map((n) => `/api/devices/${n}`);
+  const OPEN = [...REPORTS.map((p) => ["PUT", p] as const), ["GET", SETTINGS] as const];
+
+  it.each(OPEN)("AlcoholChecker の %s %s を forward する", async (method, path) => {
+    const fetchMock = okFetch();
+    const res = await handleDeviceDataProxy(
+      req(`/device-data-proxy${path}`, { method, token: await uploaderToken(), ...(method === "PUT" ? { body: "{}" } : {}) }),
+      env(),
+    );
+    expect(res.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(`https://alc-api.test.example${path}`);
+    expect(init!.method).toBe(method);
+    expect((init!.headers as Record<string, string>)["X-Tenant-ID"]).toBe(TENANT);
+  });
+
+  it("★ 報告の口は PUT だけ、設定は UUID の GET だけ。ほかの端末の口は 403", async () => {
+    const fetchMock = okFetch();
+    for (const [method, path] of [
+      ...REPORTS.flatMap((p) => ["GET", "POST", "DELETE"].map((m) => [m, p] as const)),
+      ["PUT", SETTINGS],
+      ["GET", "/api/devices/settings/not-a-uuid"],
+      ["GET", "/api/devices"],
+      ["PUT", "/api/devices/update-last-login"],
+      ["POST", "/api/devices/trigger-update"],
+    ] as const) {
+      const res = await handleDeviceDataProxy(req(`/device-data-proxy${path}`, { method, token: await uploaderToken() }), env());
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("★ 報告の口は、ほかの role の鍵では 403", async () => {
+    const fetchMock = okFetch();
+    for (const role of [
+      DEVICE_ROLE_KIOSK, DEVICE_ROLE_TENKO_MANAGER, DEVICE_ROLE_BP_STATION, DEVICE_ROLE_CAM_HOST,
+      DEVICE_ROLE_DTAKO_INGEST, DEVICE_ROLE_DTAKO_RELAY, DEVICE_ROLE_CARINS_READER,
+    ]) {
+      for (const path of REPORTS) {
+        const res = await handleDeviceDataProxy(
+          req(`/device-data-proxy${path}`, { method: "PUT", token: await deviceToken({ role }) }),
+          env(),
+        );
+        expect(res.status, `${role} ${path}`).toBe(403);
+      }
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("★ 他 role は /api/files を叩けない (最小権限 — 双方向に広げない)", async () => {
     const res = await handleDeviceDataProxy(
       req("/device-data-proxy/api/files", { token: await deviceToken() }),

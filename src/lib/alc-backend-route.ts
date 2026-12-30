@@ -130,8 +130,8 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * 端末の登録・管理・報告 (W6b-a、Refs ippoan/rust-alc-api#680) は `alc-devices` へ回す。1 口ずつ exact か id を固定した pattern で
  * (prefix にしない — 着信の設定 `/api/devices/{id}/call-settings` は FCM の通知を足した W6b-c で回し、
  * FCM の 7 口と再ペアリング (`re-pair`・`authorize-repair`) も残す)。管理画面の口は画面用、一覧・承認待ちは dev の鍵のキオスクの
- * GET (端末用) も、設定・最終ログインは端末の JWT (alc-proxy = 画面用) とキオスク (端末用)、FCM token・版・watchdog の報告は
- * 端末の JWT (画面用)、登録の受け取りは内部用の public-ingest、`pairing-tenant` は auth-worker 自身 (`lib/alc-internal.ts`)。
+ * GET (端末用) も、設定・最終ログインは画面用と端末の JWT (端末用)、FCM token・版・watchdog の報告は画面用と
+ * AlcoholChecker の端末の JWT (端末用、PUT だけ)、登録の受け取りは内部用の public-ingest、`pairing-tenant` は auth-worker 自身 (`lib/alc-internal.ts`)。
  * 登録の申請・状態 (`register/request`・`register/status/{code}`) は内部用の許可リストに無く、今どの経路からも届かないので足さない。
  * kiosk の再ペアリング (W6b-b) も `alc-devices` へ回す。`/api/devices/re-pair` (完全一致) は内部用の public-ingest、
  * 管理画面の許可 `/api/devices/{uuid}/authorize-repair` (UUID に固定) は画面用。worker は発行を auth-worker の
@@ -590,9 +590,9 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser", "device"],
   },
   { match: "exact", path: "/api/devices/update-last-login", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser", "device"] },
-  { match: "exact", path: "/api/devices/register-fcm-token", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"] },
-  { match: "exact", path: "/api/devices/report-version", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"] },
-  { match: "exact", path: "/api/devices/report-watchdog", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"] },
+  { match: "exact", path: "/api/devices/register-fcm-token", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser", "device"], methods: { device: ["PUT"] } },
+  { match: "exact", path: "/api/devices/report-version", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser", "device"], methods: { device: ["PUT"] } },
+  { match: "exact", path: "/api/devices/report-watchdog", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser", "device"], methods: { device: ["PUT"] } },
   // 登録の受け取り (端末、ペアリング前)。内部用の proxy の public-ingest のクラスだけ
   { match: "exact", path: "/api/devices/register/claim", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["internal"] },
   // kiosk の再ペアリング (W6b-b)。端末からは内部用の public-ingest、許可は管理画面
