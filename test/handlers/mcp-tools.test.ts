@@ -1591,6 +1591,45 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op: "log_upload", args: {} });
     });
 
+    it("windows_log を送れる (48 時間ちょうどまで。ログの中身は返事に載らず件数だけ)", async () => {
+      const answer = { done: true, ok: true, result: { count: 12, truncated: false } };
+      const { fetcher, calls } = mockRecorder((req) =>
+        req.method === "POST"
+          ? new Response(JSON.stringify({ id: "k-win", sent: 1 }), { status: 202 })
+          : new Response(JSON.stringify({ payload: answer }), { status: 200 }),
+      );
+      const from = 1_798_000_000_000;
+      const args = { from_ms: from, to_ms: from + 48 * 3_600_000 };
+      expect(parsed(await kiosk(logEnv(fetcher), { device_id: KIOSK, op: "windows_log", args }))).toEqual({
+        ...answer,
+        id: "k-win",
+        device_id: KIOSK,
+      });
+      expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: KIOSK, op: "windows_log", args });
+    });
+
+    const WIN_FROM = 1_798_000_000_000;
+    it.each<[string, string, unknown]>([
+      ["48 時間 + 1ms", KIOSK, { from_ms: WIN_FROM, to_ms: WIN_FROM + 48 * 3_600_000 + 1 }],
+      ["from = to", KIOSK, { from_ms: WIN_FROM, to_ms: WIN_FROM }],
+      ["from > to", KIOSK, { from_ms: WIN_FROM + 1, to_ms: WIN_FROM }],
+      ["from が小数", KIOSK, { from_ms: WIN_FROM + 0.5, to_ms: WIN_FROM + 1000 }],
+      ["to が小数", KIOSK, { from_ms: WIN_FROM, to_ms: WIN_FROM + 1000.5 }],
+      ["from が文字列", KIOSK, { from_ms: String(WIN_FROM), to_ms: WIN_FROM + 1000 }],
+      ["to が文字列", KIOSK, { from_ms: WIN_FROM, to_ms: String(WIN_FROM + 1000) }],
+      ["from が無い", KIOSK, { to_ms: WIN_FROM }],
+      ["to が無い", KIOSK, { from_ms: WIN_FROM }],
+      ["args が無い", KIOSK, undefined],
+      ["from が負", KIOSK, { from_ms: -1, to_ms: 1000 }],
+      ["全キオスク宛て (*)", "*", { from_ms: WIN_FROM, to_ms: WIN_FROM + 1000 }],
+    ])("windows_log: %s は isError (recorder を呼ばない)", async (_name, deviceId, args) => {
+      const { fetcher, calls } = mockRecorder(() => new Response("{}", { status: 202 }));
+      const result = await kiosk(logEnv(fetcher), { device_id: deviceId, op: "windows_log", args });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toContain("windows_log");
+      expect(calls).toHaveLength(0);
+    });
+
     it("キオスクが居ない・recorder が無い・recorder のエラーはそのまま返す", async () => {
       const none = mockRecorder(() => new Response("{}", { status: 404 }));
       expect(parsed(await kiosk(logEnv(none.fetcher), { device_id: KIOSK, op: "hello" }))).toEqual({

@@ -127,7 +127,10 @@ const KIOSK_CMD_OPS = [
   "vein_study_prune",
   "vein_relearn_reset",
   "page_update",
+  "windows_log",
 ] as const;
+/** kiosk_command windows_log: 1 回で頼める期間の上限 (画面の側の拡張と揃える) */
+const WINDOWS_LOG_MAX_RANGE_MS = 48 * 60 * 60 * 1000;
 const GET_LOG_TIMEOUT_MS = 8000;
 /** `ota_device` の進捗ポーリング間隔と全体の待ち時間 (書き込みは数十秒かかる)。 */
 const OTA_POLL_INTERVAL_MS = 2000;
@@ -871,7 +874,13 @@ const TOOLS: ToolDef[] = [
       "returns `{uploaded}`), page_update (reload the kiosk page onto the newest deployed version, like the " +
       "admin's 「画面を更新」. Accepted by production kiosks too, but only when addressed to one device (not '*'): " +
       "list them first with hello '*'. Answers `{ok:true, result:{from_version}}` then reloads, or " +
-      "`{ok:false, error: no_update | device_busy | wrong_screen}`). Errors: `kiosk_not_connected` " +
+      "`{ok:false, error: no_update | device_busy | wrong_screen}`), windows_log {from_ms, to_ms} (read that PC's Windows event " +
+      "log for the period, UTC milliseconds (not seconds), at most 48 hours. Accepted by production devices too, " +
+      "but only when addressed to one device (not '*'). The log itself is never in the answer: it is sent as the " +
+      "bug-report mail and kept in R2; the answer is `{ok:true, result:{count, truncated}}` or `{ok:false, error}`. " +
+      "On timeout do NOT send it again (a second mail would go out) — read it with kiosk_command_result. Needs " +
+      "browser extension 0.5.33 or later on that PC; a PC whose device key is no longer valid is never reached). " +
+      "Errors: `kiosk_not_connected` " +
       "(no kiosk subscription in your tenant). A kiosk that is off, not addressed or without Vein Station " +
       "simply never answers (timeout). Biometric hex is never returned. Same allowlist gate as issue_dev_token.",
     inputSchema: {
@@ -882,7 +891,11 @@ const TOOLS: ToolDef[] = [
           description: "Kiosk device id shown in its device settings (e.g. alarm-0123456789abcdef), or '*' for all kiosks",
         },
         op: { type: "string", enum: [...KIOSK_CMD_OPS] },
-        args: { type: "object", description: "Arguments of the op (see description)" },
+        args: {
+          type: "object",
+          description:
+            "Arguments of the op (see description). windows_log: {from_ms, to_ms} = UTC milliseconds, at most 48 hours apart",
+        },
         wait_ms: {
           type: "integer",
           minimum: 0,
@@ -905,6 +918,25 @@ const TOOLS: ToolDef[] = [
       }
       const opArgs = args["args"] === undefined ? {} : args["args"];
       if (!isObject(opArgs)) throw new DevLoginError(400, "args must be an object");
+      if (op === "windows_log") {
+        if (deviceId === "*") throw new DevLoginError(400, "windows_log must be addressed to one device (not '*')");
+        const from = opArgs["from_ms"];
+        const to = opArgs["to_ms"];
+        if (
+          typeof from !== "number" ||
+          typeof to !== "number" ||
+          !Number.isSafeInteger(from) ||
+          !Number.isSafeInteger(to) ||
+          from < 0 ||
+          from >= to ||
+          to - from > WINDOWS_LOG_MAX_RANGE_MS
+        ) {
+          throw new DevLoginError(
+            400,
+            "windows_log args must be {from_ms, to_ms}: UTC milliseconds (integers), 0 <= from_ms < to_ms, at most 48 hours apart",
+          );
+        }
+      }
       const waitRaw = args["wait_ms"];
       if (
         waitRaw !== undefined &&
