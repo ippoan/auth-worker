@@ -90,7 +90,8 @@ const ROLE_PATH_ALLOWLIST: Readonly<Record<string, ReadonlySet<string>>> = {
   // ファイルの一覧) と POST (upload) の両方が通る。**意図的にそうしている** —
   // carins は同じ path から一覧も取るため。path はこの 1 本だけに絞る
   // (`lib/device.ts` の `DEVICE_ROLE` doc = 盗難時も「1 tenant の車検証
-  // upload」に blast radius を限定する前提)。
+  // upload」に blast radius を限定する前提)。AlcoholChecker の報告の口は
+  // method まで縛って `UPLOADER_ROUTES` に置く。
   [DEVICE_ROLE]: new Set(["/api/files"]),
 };
 
@@ -856,8 +857,19 @@ const CAM_HOST_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
 ];
 
 /**
- * method + path で照合する role → 許可表。ここに無い role は従来どおり
- * `ROLE_PATH_ALLOWLIST` (method を見ない Set 完全一致) を引く。どちらにも
+ * AlcoholChecker (Android) が自分の宛先・版・見張りの状態を報告し、設定を読む口 (Refs ippoan/alc-app#1340)。
+ * 端末登録で出る鍵の role は既定の `device-uploader` で、車検証の取り込みの鍵と同じ。`/alc-proxy` は端末の鍵を
+ * 401 にするので、ここに開けないと着信の宛先 (FCM) も登録できない。**取り込みの鍵でもこの 4 つが通る**うえ、本文・path の
+ * device_id が鍵の持ち主の端末かはここで照合していない。method まで縛るため `ROLE_PATH_ALLOWLIST` (`/api/files`) と分ける。
+ */
+const UPLOADER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
+  { method: "PUT", pattern: /^\/api\/devices\/(register-fcm-token|report-version|report-watchdog)$/ },
+  { method: "GET", pattern: new RegExp(`^/api/devices/settings/${UUID_SEGMENT}$`) },
+];
+
+/**
+ * method + path で照合する role → 許可表。表に無い口は `ROLE_PATH_ALLOWLIST`
+ * (method を見ない Set 完全一致) も引く。どちらにも
  * 無い role は何も転送できない (既定拒否)。
  *
  * `Map` にしてあるのは、role が検証済み JWT 由来とはいえ `Object.prototype` の
@@ -870,6 +882,7 @@ const METHOD_ROUTE_TABLES: ReadonlyMap<string, ReadonlyArray<{ method: string; p
     [DEVICE_ROLE_BP_STATION, BP_STATION_ROUTES],
     [DEVICE_ROLE_CAM_HOST, CAM_HOST_ROUTES],
     [DEVICE_ROLE_PHONE_SHARE, PHONE_SHARE_ROUTES],
+    [DEVICE_ROLE, UPLOADER_ROUTES],
   ]);
 
 /** 認証ログを預けてよいテナントの一覧 (UUID 文字列の JSON 配列) を置く AUTH_CONFIG KV の key。値は repo に書かない。 */
@@ -964,7 +977,9 @@ export async function handleDeviceDataProxy(request: Request, env: Env): Promise
       payload.dev_device === true &&
       request.method === "GET" &&
       (DEV_EXTRA_GET_ROUTES.get(role) ?? []).some((p) => p.test(backendPath));
-    if (!matched && !devExtra) return jsonError(403, "forbidden");
+    // device-uploader だけは method を見ない表 (`/api/files`) も持つ。
+    const byPath = ROLE_PATH_ALLOWLIST[role]?.has(backendPath) === true;
+    if (!matched && !devExtra && !byPath) return jsonError(403, "forbidden");
   } else {
     // 他 role は既存どおり method を見ない Set 完全一致 (ROLE_PATH_ALLOWLIST の
     // doc コメントが説明する意図を変えない)。

@@ -3529,9 +3529,9 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
     [`/api/devices/${ID}`, "DELETE", ["browser"]],
     [`/api/devices/settings/${ID}`, "GET", ["browser", "device"]],
     ["/api/devices/update-last-login", "PUT", ["browser", "device"]],
-    ["/api/devices/register-fcm-token", "PUT", ["browser"]],
-    ["/api/devices/report-version", "PUT", ["browser"]],
-    ["/api/devices/report-watchdog", "PUT", ["browser"]],
+    ["/api/devices/register-fcm-token", "PUT", ["browser", "device"]],
+    ["/api/devices/report-version", "PUT", ["browser", "device"]],
+    ["/api/devices/report-watchdog", "PUT", ["browser", "device"]],
     ["/api/devices/register/claim", "POST", ["internal"]],
     ["/api/devices/re-pair", "POST", ["internal"]],
     [`/api/devices/${ID}/authorize-repair`, "POST", ["browser"]],
@@ -3560,6 +3560,11 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
       for (const proxy of ["browser", "device"] as const) {
         expect(resolveAlcBinding("/api/devices", env, proxy, method), `${proxy} ${method}`).toBeNull();
         expect(resolveAlcBinding("/api/devices/pending", env, proxy, method), `${proxy} ${method}`).toBeNull();
+      }
+    }
+    for (const name of ["register-fcm-token", "report-version", "report-watchdog"]) {
+      for (const method of ["GET", "POST", "DELETE"]) {
+        expect(resolveAlcBinding(`/api/devices/${name}`, env, "device", method), `${method} ${name}`).toBeNull();
       }
     }
     expect(resolveAlcBinding(`/api/devices/${ID}`, env, "browser", "GET")).toBeNull();
