@@ -3540,6 +3540,8 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
     ["/api/devices/test-fcm-all", "POST", ["browser"]],
     ["/api/devices/trigger-update", "POST", ["browser"]],
     ["/api/devices/fcm-dismiss-test", "POST", ["internal"]],
+    [`/api/devices/${ID}/seat-alarm-test`, "POST", ["browser"]],
+    ["/api/devices/seat-alarm-stop", "POST", ["browser"]],
     [`/api/internal/devices/${ID}/pairing-tenant`, "GET", ["internal"]],
   ];
 
@@ -3580,6 +3582,9 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
       "/api/devices/test-fcm-allx",
       "/api/devices/test-fcm-all-exclude",
       "/api/devices/fcm-notify-call",
+      "/api/devices/not-a-uuid/seat-alarm-test",
+      "/api/devices/seat-alarm-stopx",
+      "/api/devices/seat-alarm-notify",
       "/api/devices/trigger-updatex",
       "/api/devices/trigger-update-dev",
       "/api/devices/re-pairx",
@@ -3677,6 +3682,8 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
       [`/api/devices/${ID}/test-fcm`, "browser", "GET"],
       ["/api/devices/test-fcm-all", "browser", "GET"],
       ["/api/devices/trigger-update", "browser", "GET"],
+      [`/api/devices/${ID}/seat-alarm-test`, "browser", "GET"],
+      ["/api/devices/seat-alarm-stop", "browser", "GET"],
       ["/api/devices/fcm-dismiss-test", "internal", "GET"],
     ] as const) {
       expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
@@ -3696,6 +3703,19 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
     expect(devices.fetch.mock.calls.map((c) => [c[0], c[1]!.method])).toEqual([
       [`https://alc-devices/api/devices/${ID}/call-settings`, "PUT"],
       ["https://alc-devices/api/devices/fcm-dismiss-test", "POST"],
+    ]);
+    expect(cloudRun).not.toHaveBeenCalled();
+  });
+
+  it("alc-proxy の席の警報は「試す」と「全部止める」だけ binding に届き、鳴らす口 (内部専用) は 404", async () => {
+    const { devices, cloudRun, env } = setupDevices();
+    const post = (path: string) => handleAlcProxy(alcReq(`/alc-proxy${path}`, { method: "POST", body: "{}" }), env);
+    expect(await (await post(`/api/devices/${ID}/seat-alarm-test`)).text()).toBe("from-binding");
+    expect(await (await post("/api/devices/seat-alarm-stop")).text()).toBe("from-binding");
+    expect((await post("/api/devices/seat-alarm-notify")).status).toBe(404);
+    expect(devices.fetch.mock.calls.map((c) => [c[0], c[1]!.method])).toEqual([
+      [`https://alc-devices/api/devices/${ID}/seat-alarm-test`, "POST"],
+      ["https://alc-devices/api/devices/seat-alarm-stop", "POST"],
     ]);
     expect(cloudRun).not.toHaveBeenCalled();
   });
