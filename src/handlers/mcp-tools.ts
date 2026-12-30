@@ -137,6 +137,18 @@ const TEST_RECORD_POLL_INTERVAL_MS = 1500;
 const TEST_RECORD_TIMEOUT_MS = 15_000;
 /** `run_cam_clips_auto` — カメラの ID (ingest の cameras.id) の形。 */
 const CAMERA_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 故障の種類 (正本は alc-tenko-worker `crates/tenko/src/failures.rs` の `FAILURE_TYPES`)。 */
+const EQUIPMENT_FAILURE_TYPES = [
+  "face_recognition_error",
+  "measurement_recording_failed",
+  "kiosk_offline",
+  "database_sync_error",
+  "webhook_delivery_failed",
+  "session_state_error",
+  "photo_storage_error",
+  "printer_error",
+  "manual_report",
+] as const;
 /** `dtako_restore` の日付 (`YYYY-MM-DD`。暦の検査は alc-dtako-worker が 400 で返す)。 */
 const ARCHIVE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** alc-dtako-worker の書き戻しの内部口。振り分けの表には載せない (画面・内部用の proxy からは届かない)。 */
@@ -1509,8 +1521,121 @@ const TOOLS: ToolDef[] = [
       // 転送先 (alc-tenko-worker) は X-User-Role: admin だけに一覧を返す。本人が admin のときだけ名乗る
       if (resolved.user.role !== "admin") return { error: "forbidden" };
       const search = q.toString() === "" ? "" : `?${q.toString()}`;
-      const r = await veinAdminGet(ctx.env, resolved.user, TENKO_SEAT_MANAGER_CHANGES_PATH, search);
+      const r = await alcAdminRequest(ctx.env, resolved.user, TENKO_SEAT_MANAGER_CHANGES_PATH, search);
       return r.ok ? r.json : r.error;
+    },
+  },
+  {
+    name: "equipment_failures_list",
+    description:
+      "Read-only. List the equipment failure records (故障記録, the 故障記録 tab of the operation manager " +
+      "screen) of your tenant, newest detection first. Calls alc-tenko-worker GET " +
+      "/api/tenko/equipment-failures as the caller (admin only) and returns its JSON as is: " +
+      "`{failures: [{id, failure_type, description, affected_device, detected_at, detected_by, resolved_at " +
+      "(null while unresolved), resolution_notes, session_id, created_at, updated_at, ...}], total, page, " +
+      "per_page}`. Optional filters: `failure_type`, `resolved`, `session_id`, `date_from` / `date_to` " +
+      "(RFC 3339, on detected_at, both inclusive), `page` (default 1), `per_page` (1-100, default 50). " +
+      "Errors are returned as `{error, status, body}`; a caller who is not a tenant admin gets " +
+      "`{error: 'forbidden'}`. Same allowlist gate as issue_dev_token; only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        failure_type: { type: "string", enum: EQUIPMENT_FAILURE_TYPES },
+        resolved: { type: "boolean", description: "true = resolved only, false = unresolved only" },
+        session_id: { type: "string", description: "Tenko session UUID" },
+        date_from: { type: "string", description: "RFC 3339 timestamp (inclusive)" },
+        date_to: { type: "string", description: "RFC 3339 timestamp (inclusive)" },
+        page: { type: "integer", minimum: 1 },
+        per_page: { type: "integer", minimum: 1, maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.read",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const filter = equipmentFailureArgs(args, {
+        failure_type: "type",
+        resolved: "bool",
+        session_id: "uuid",
+        date_from: "time",
+        date_to: "time",
+        page: "page",
+        per_page: "perPage",
+      });
+      const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)])).toString();
+      return callEquipmentFailures(ctx, EQUIPMENT_FAILURES_PATH, q === "" ? "" : `?${q}`);
+    },
+  },
+  {
+    name: "equipment_failure_create",
+    description:
+      "Record one equipment failure (故障記録) in your tenant. Calls alc-tenko-worker POST " +
+      "/api/tenko/equipment-failures as the caller (admin only) and returns the created row as is (its `id` " +
+      "is what equipment_failure_resolve takes). SIDE EFFECTS: every call really sends a notification to the " +
+      "mail group 機器故障 and to the tenant's webhooks, and the record CANNOT be deleted — check " +
+      "equipment_failures_list for a duplicate first, and do not retry blindly after an error. " +
+      "`failure_type` and `description` are required; use `manual_report` when no other type fits. " +
+      "`detected_at` is when the failure happened and may be in the past (default: now). The record starts " +
+      "unresolved; add the resolution with equipment_failure_resolve, whose resolution time is the time of " +
+      "that call and cannot be set (write the actual recovery time in the notes). Errors are returned as " +
+      "`{error, status, body}`; a caller who is not a tenant admin gets `{error: 'forbidden'}`. Same " +
+      "allowlist gate as issue_dev_token; only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        failure_type: { type: "string", enum: EQUIPMENT_FAILURE_TYPES },
+        description: { type: "string", minLength: 1, description: "What happened, the impact and the cause if known" },
+        affected_device: { type: "string", minLength: 1, description: "Device name, free text (e.g. 指静脈の機械 (Vein Station))" },
+        detected_at: { type: "string", description: "RFC 3339 timestamp, may be in the past (default: now)" },
+        detected_by: { type: "string", minLength: 1, description: "Who or what found it, free text" },
+        session_id: { type: "string", description: "Tenko session UUID the failure belongs to, if any" },
+      },
+      required: ["failure_type", "description"],
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const json = equipmentFailureArgs(
+        args,
+        {
+          failure_type: "type",
+          description: "text",
+          affected_device: "text",
+          detected_at: "time",
+          detected_by: "text",
+          session_id: "uuid",
+        },
+        ["failure_type", "description"],
+      );
+      return callEquipmentFailures(ctx, EQUIPMENT_FAILURES_PATH, "", { method: "POST", json, okStatus: 201 });
+    },
+  },
+  {
+    name: "equipment_failure_resolve",
+    description:
+      "Mark one equipment failure record (故障記録) of your tenant as resolved. Calls alc-tenko-worker PUT " +
+      "/api/tenko/equipment-failures/{id} as the caller (admin only) and returns the updated row as is. " +
+      "The resolution time is always the time of this call; it cannot be set, so write the actual recovery " +
+      "time in `resolution_notes`. Calling it again on a resolved record overwrites both the resolution time " +
+      "and the notes (omitted notes become null; the previous row stays in the history), and a record cannot " +
+      "be reopened. Errors are returned as `{error, status, body}` (404 when there is no such record); a " +
+      "caller who is not a tenant admin gets `{error: 'forbidden'}`. Same allowlist gate as issue_dev_token; " +
+      "only the caller's own tenant is reachable.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Failure record UUID (from equipment_failures_list)" },
+        resolution_notes: { type: "string", minLength: 1, description: "How it was resolved, and when it actually recovered" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.write",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const { id, ...json } = equipmentFailureArgs(args, { id: "uuid", resolution_notes: "text" }, ["id"]);
+      return callEquipmentFailures(ctx, `${EQUIPMENT_FAILURES_PATH}/${id}`, "", { method: "PUT", json, okStatus: 200 });
     },
   },
   {
@@ -1653,18 +1778,18 @@ const TOOLS: ToolDef[] = [
       if (resolved.user.role !== "admin") return { error: "forbidden" };
       const user = resolved.user;
 
-      const candidates = (employee: string): Promise<VeinAdminGet> => {
+      const candidates = (employee: string): Promise<AlcAdminResult> => {
         const q = new URLSearchParams({ employee_id: employee, device_id: deviceId });
         if (typeof partnerId === "string") q.set("partner_id", partnerId);
         if (pick === "own") q.set("pick", "own");
-        return veinAdminGet(ctx.env, user, VEIN_RECORD_TRIM_CANDIDATES_PATH, `?${q.toString()}`);
+        return alcAdminRequest(ctx.env, user, VEIN_RECORD_TRIM_CANDIDATES_PATH, `?${q.toString()}`);
       };
 
       if (typeof employeeId === "string") {
         const r = await candidates(employeeId);
         return r.ok ? r.json : r.error;
       }
-      const approved = await veinAdminGet(ctx.env, user, VEIN_TEMPLATES_APPROVED_PATH, "");
+      const approved = await alcAdminRequest(ctx.env, user, VEIN_TEMPLATES_APPROVED_PATH, "");
       if (!approved.ok) return approved.error;
       const ids = (Array.isArray(approved.json) ? approved.json : [])
         .map((x) => (isObject(x) ? x["employee_id"] : undefined))
@@ -2015,27 +2140,91 @@ const VEIN_TEMPLATES_APPROVED_PATH = "/api/vein/templates/approved";
 const VEIN_DEVICE_ID_RE = /^alarm:[0-9a-f]{16}$/;
 /** `tenko_seat_manager_changes` が呼ぶ alc-tenko-worker の口 (`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
 const TENKO_SEAT_MANAGER_CHANGES_PATH = "/api/tenko/seat-manager-changes";
+/** `equipment_failure*` が呼ぶ alc-tenko-worker の口 (`ALC_BINDING_ROUTES` の rpc の行と揃える)。 */
+const EQUIPMENT_FAILURES_PATH = "/api/tenko/equipment-failures";
 /** 席の端末 id (alc-migrations 207・247 の CHECK と同じ形) */
 const SEAT_DEVICE_ID_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 /** RFC 3339 の日時 (秒の小数・Z か ±hh:mm) */
 const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
-type VeinAdminGet =
+/** `equipment_failure*` の引数の検査。合わなければ 400 で投げる。 */
+const EQUIPMENT_FAILURE_CHECKS = {
+  type: {
+    ok: (v) => (EQUIPMENT_FAILURE_TYPES as ReadonlyArray<unknown>).includes(v),
+    message: `must be one of ${EQUIPMENT_FAILURE_TYPES.join(", ")}`,
+  },
+  uuid: { ok: (v) => typeof v === "string" && CAMERA_ID_RE.test(v), message: "must be a UUID" },
+  time: {
+    ok: (v) => typeof v === "string" && RFC3339_RE.test(v) && !Number.isNaN(Date.parse(v)),
+    message: "must be an RFC 3339 timestamp",
+  },
+  text: { ok: (v) => typeof v === "string" && v.trim() !== "", message: "must be a non-empty string" },
+  bool: { ok: (v) => typeof v === "boolean", message: "must be a boolean" },
+  page: { ok: (v) => Number.isInteger(v) && (v as number) >= 1, message: "must be an integer >= 1" },
+  perPage: {
+    ok: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100,
+    message: "must be an integer 1-100",
+  },
+} satisfies Record<string, { ok: (v: unknown) => boolean; message: string }>;
+
+/**
+ * `spec` (引数名 → 検査) の引数を検査して取り出す。`required` 以外は省ける。
+ * 知らない引数は拒否する (記録は消せないので、名前の打ち間違いを黙って捨てない)。
+ */
+function equipmentFailureArgs(
+  args: Record<string, unknown>,
+  spec: Record<string, keyof typeof EQUIPMENT_FAILURE_CHECKS>,
+  required: ReadonlyArray<string> = [],
+): Record<string, unknown> {
+  const unknown = Object.keys(args).find((name) => !Object.hasOwn(spec, name));
+  if (unknown !== undefined) throw new DevLoginError(400, `unknown argument: ${unknown}`);
+  const out: Record<string, unknown> = {};
+  for (const [name, kind] of Object.entries(spec)) {
+    const v = args[name];
+    if (v === undefined && !required.includes(name)) continue;
+    const check = EQUIPMENT_FAILURE_CHECKS[kind];
+    if (!check.ok(v)) throw new DevLoginError(400, `${name} ${check.message}`);
+    out[name] = v;
+  }
+  return out;
+}
+
+/** 本人が許可リストに在り admin のときだけ、alc-tenko-worker の故障記録の口を呼ぶ。 */
+async function callEquipmentFailures(
+  ctx: ToolCallCtx,
+  path: string,
+  search: string,
+  write?: Parameters<typeof alcAdminRequest>[4],
+): Promise<unknown> {
+  const resolved = await resolveTenantId(ctx.env, ctx.payload);
+  if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+  if (resolved.user.role !== "admin") return { error: "forbidden" };
+  const r = await alcAdminRequest(ctx.env, resolved.user, path, search, write);
+  return r.ok ? r.json : r.error;
+}
+
+type AlcAdminResult =
   | { ok: true; json: unknown }
   | { ok: false; error: { error: string; status?: number; body?: string } };
 
-/** 管理者 (`X-User-Role: admin`) の口への GET。呼び手が許可リストと role を確かめてあること。 */
-async function veinAdminGet(
+/**
+ * 管理者 (`X-User-Role: admin`) の口を呼ぶ (既定は GET で、成功は 200 だけ)。
+ * 呼び手が許可リストと role を確かめてあること。書き込みは `write` に method・本文・成功の status を渡す。
+ */
+async function alcAdminRequest(
   env: Env,
   user: { id: string; tenant_id: string; email: string; role: string },
   path: string,
   search: string,
-): Promise<VeinAdminGet> {
+  write?: { method: "POST" | "PUT"; json: Record<string, unknown>; okStatus: number },
+): Promise<AlcAdminResult> {
   const res = await forwardAlcTenantRequest(env, {
     tenantId: user.tenant_id,
     path,
-    method: "GET",
+    method: write?.method ?? "GET",
     search,
+    body: write && JSON.stringify(write.json),
+    contentType: write && "application/json",
     user: { id: user.id, email: user.email, role: user.role },
   });
   let json: unknown;
@@ -2044,7 +2233,7 @@ async function veinAdminGet(
   } catch {
     json = undefined;
   }
-  if (res.status !== 200 || json === undefined) {
+  if (res.status !== (write?.okStatus ?? 200) || json === undefined) {
     return { ok: false, error: { error: "backend_error", status: res.status, body: res.body.slice(0, 500) } };
   }
   return { ok: true, json };
