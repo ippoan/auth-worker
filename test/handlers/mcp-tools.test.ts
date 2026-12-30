@@ -3093,6 +3093,205 @@ describe("POST /mcp/tools — get_device_log", () => {
     });
   });
 
+  describe("equipment_failures_list / equipment_failure_create / equipment_failure_resolve (故障記録)", () => {
+    const LIST = "equipment_failures_list";
+    const CREATE = "equipment_failure_create";
+    const RESOLVE = "equipment_failure_resolve";
+    const FAILURE_ID = "55555555-5555-4555-8555-555555555555";
+    const SESSION = "66666666-6666-4666-8666-666666666666";
+    const PATH = "/api/tenko/equipment-failures";
+    /** 各ツールの通る引数 */
+    const VALID: Array<[string, Record<string, unknown>]> = [
+      [LIST, {}],
+      [CREATE, { failure_type: "manual_report", description: "止まった" }],
+      [RESOLVE, { id: FAILURE_ID }],
+    ];
+    function tenkoEnv(status: number, body: string) {
+      const env = logEnv(mockRecorder(() => new Response("{}", { status: 404 })).fetcher);
+      const seen: Array<{ url: URL; method: string; headers: Headers; body: string }> = [];
+      env.ALC_TENKO = {
+        fetch: async (input: RequestInfo, init?: RequestInit) => {
+          const req = new Request(input as string, init);
+          seen.push({ url: new URL(req.url), method: req.method, headers: req.headers, body: await req.text() });
+          return new Response(body, { status });
+        },
+      } as unknown as Fetcher;
+      globalThis.fetch = vi.fn(async () => internalUserResponse()) as typeof fetch;
+      return { env, seen };
+    }
+    function expectAdminIdentity(headers: Headers) {
+      expect(headers.get("X-Tenant-ID")).toBe(TENANT_ID);
+      expect(headers.get("X-User-Role")).toBe("admin");
+      expect(headers.get("X-User-ID")).toBe("user-uuid-1");
+    }
+    async function listedTools(scope?: string): Promise<string[]> {
+      const { env } = envWithKv();
+      const jwt = await googleUserJwt(scope === undefined ? {} : { scope });
+      const res = await handleMcpTools(await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/list" }), env);
+      const body = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+      return body.result.tools.map((t) => t.name);
+    }
+
+    it("tools/list に 3 つとも出る。mcp.read だけなら一覧だけ", async () => {
+      expect(await listedTools()).toEqual(expect.arrayContaining([LIST, CREATE, RESOLVE]));
+      const readOnly = await listedTools("mcp.read");
+      expect(readOnly).toContain(LIST);
+      expect(readOnly).not.toContain(CREATE);
+      expect(readOnly).not.toContain(RESOLVE);
+    });
+
+    it("一覧: 絞り込みを query に載せ、管理者として GET し、JSON をそのまま返す", async () => {
+      const payload = { failures: [{ id: FAILURE_ID }], total: 1, page: 2, per_page: 10 };
+      const { env, seen } = tenkoEnv(200, JSON.stringify(payload));
+      const args = {
+        failure_type: "printer_error",
+        resolved: false,
+        session_id: SESSION,
+        date_from: "2026-12-01T00:00:00+09:00",
+        date_to: "2026-12-31T00:00:00Z",
+        page: 2,
+        per_page: 10,
+      };
+      const r = await callDeviceTool(env, args, { tool: LIST });
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual(payload);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.method).toBe("GET");
+      expect(seen[0]!.url.pathname).toBe(PATH);
+      expect(Object.fromEntries(seen[0]!.url.searchParams)).toEqual({
+        ...args,
+        resolved: "false",
+        page: "2",
+        per_page: "10",
+      });
+      expectAdminIdentity(seen[0]!.headers);
+    });
+
+    it("一覧: 引数なしは query なし", async () => {
+      const { env, seen } = tenkoEnv(200, "{}");
+      await callDeviceTool(env, {}, { tool: LIST });
+      expect(seen[0]!.url.search).toBe("");
+    });
+
+    it("記録: 過去の時刻と機器を本文に載せて POST し、201 を成功として返す", async () => {
+      const row = { id: FAILURE_ID, resolved_at: null };
+      const { env, seen } = tenkoEnv(201, JSON.stringify(row));
+      const args = {
+        failure_type: "kiosk_offline",
+        description: "USB シリアルが止まり、鍵を更新できず席が通信できなくなった",
+        affected_device: "指静脈の機械 (Vein Station)",
+        detected_at: "2026-12-29T08:00:00+09:00",
+        detected_by: "ログの調査",
+        session_id: SESSION,
+      };
+      const r = await callDeviceTool(env, args, { tool: CREATE });
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual(row);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.method).toBe("POST");
+      expect(seen[0]!.url.pathname).toBe(PATH);
+      expect(seen[0]!.headers.get("Content-Type")).toBe("application/json");
+      expect(JSON.parse(seen[0]!.body)).toEqual(args);
+      expectAdminIdentity(seen[0]!.headers);
+    });
+
+    it("記録: 省いた引数は本文に載せない", async () => {
+      const { env, seen } = tenkoEnv(201, "{}");
+      await callDeviceTool(env, VALID[1]![1], { tool: CREATE });
+      expect(JSON.parse(seen[0]!.body)).toEqual(VALID[1]![1]);
+    });
+
+    it("解決: id を path に、内容を本文に載せて PUT する", async () => {
+      const row = { id: FAILURE_ID, resolved_at: "2026-12-30T00:00:00Z" };
+      const { env, seen } = tenkoEnv(200, JSON.stringify(row));
+      const r = await callDeviceTool(env, { id: FAILURE_ID, resolution_notes: "再起動で復旧" }, { tool: RESOLVE });
+      expect(r.isError).toBe(false);
+      expect(parsed(r)).toEqual(row);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.method).toBe("PUT");
+      expect(seen[0]!.url.pathname).toBe(`${PATH}/${FAILURE_ID}`);
+      expect(seen[0]!.headers.get("Content-Type")).toBe("application/json");
+      expect(JSON.parse(seen[0]!.body)).toEqual({ resolution_notes: "再起動で復旧" });
+      expectAdminIdentity(seen[0]!.headers);
+    });
+
+    it.each(VALID)("%s: alc-tenko の失敗は {error, status, body}", async (tool, args) => {
+      const { env, seen } = tenkoEnv(500, "boom");
+      expect(parsed(await callDeviceTool(env, args, { tool }))).toEqual({ error: "backend_error", status: 500, body: "boom" });
+      expect(seen).toHaveLength(1);
+    });
+
+    it.each(VALID)("%s: 呼び手が admin でなければ forbidden を返し、alc-tenko へ届かない", async (tool, args) => {
+      const { env, seen } = tenkoEnv(200, "{}");
+      globalThis.fetch = vi.fn(async () => {
+        const user = (await internalUserResponse().json()) as Record<string, unknown>;
+        return new Response(JSON.stringify({ ...user, role: "viewer" }), { status: 200 });
+      }) as typeof fetch;
+      expect(parsed(await callDeviceTool(env, args, { tool }))).toEqual({ error: "forbidden" });
+      expect(seen).toHaveLength(0);
+    });
+
+    it.each(VALID)("%s: allowlist 外の subject は拒否 (alc-tenko へ届かない)", async (tool, args) => {
+      const { env, seen } = tenkoEnv(200, "{}");
+      const jwt = await googleUserJwt({ email: "someone-else@example.com" });
+      const res = await handleMcpTools(
+        await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+        env,
+      );
+      const body = (await res.json()) as { result: { isError: boolean; content: Array<{ text: string }> } };
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content[0]!.text).toContain("not_in_allowlist");
+      expect(seen).toHaveLength(0);
+    });
+
+    it.each(VALID.slice(1))("%s: mcp.read だけの token では拒否し、alc-tenko へ届かない", async (tool, args) => {
+      const { env, seen } = tenkoEnv(200, "{}");
+      const jwt = await googleUserJwt({ scope: "mcp.read" });
+      const res = await handleMcpTools(
+        await authedReq(jwt, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+        env,
+      );
+      const body = (await res.json()) as { error: { message: string } };
+      expect(body.error.message).toContain("mcp.write required");
+      expect(seen).toHaveLength(0);
+    });
+
+    it("引数が不正なら alc-tenko へ届かず拒否する", async () => {
+      const { env, seen } = tenkoEnv(200, "{}");
+      const base = VALID[1]![1];
+      const bad: Array<[string, Record<string, unknown>]> = [
+        [LIST, { failure_type: "unknown" }],
+        [LIST, { resolved: "true" }],
+        [LIST, { session_id: "nope" }],
+        [LIST, { date_from: "2026-12-01" }],
+        [LIST, { date_to: "2026-13-45T99:99:99Z" }],
+        [LIST, { page: 0 }],
+        [LIST, { page: "1" }],
+        [LIST, { per_page: 101 }],
+        [LIST, { per_page: 0 }],
+        [LIST, { per_page: 1.5 }],
+        [CREATE, {}],
+        [CREATE, { failure_type: "manual_report" }],
+        [CREATE, { description: "x" }],
+        [CREATE, { ...base, failure_type: "unknown" }],
+        [CREATE, { ...base, description: " " }],
+        [CREATE, { ...base, affected_device: 1 }],
+        [CREATE, { ...base, detected_at: "昨日" }],
+        [CREATE, { ...base, detected_by: "" }],
+        [CREATE, { ...base, session_id: 5 }],
+        [CREATE, { ...base, detectd_at: "2026-12-29T08:00:00+09:00" }],
+        [RESOLVE, {}],
+        [RESOLVE, { id: "../csv" }],
+        [RESOLVE, { id: FAILURE_ID, resolution_notes: 1 }],
+      ];
+      for (const [tool, args] of bad) {
+        const r = await callDeviceTool(env, args, { tool });
+        expect(r.isError, `${tool} ${JSON.stringify(args)}`).toBe(true);
+      }
+      expect(seen).toHaveLength(0);
+    });
+  });
+
   describe("run_cam_clips_auto", () => {
     const CAMERA_ID = "0f4be522-ae22-4903-859d-e16a48b645a1";
     const RC = { tool: "run_cam_clips_auto" };

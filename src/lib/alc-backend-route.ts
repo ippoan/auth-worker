@@ -674,14 +674,16 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
     proxies: ["browser"],
   },
   // 端末からの POST はキオスクの故障の自動記録 (自動点呼の認定要件 業務前 二十一 / 業務後 十二)。role の表がキオスクだけに開ける
-  { match: "exact", path: "/api/tenko/equipment-failures", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { device: ["GET", "POST"] } },
+  // rpc は MCP の equipment_failures_list / equipment_failure_create / equipment_failure_resolve (Refs ippoan/alc-app#1324)
+  { match: "exact", path: "/api/tenko/equipment-failures", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device", "rpc"], methods: { device: ["GET", "POST"], rpc: ["GET", "POST"] } },
   { match: "exact", path: "/api/tenko/equipment-failures/csv", binding: "ALC_TENKO", host: "alc-tenko", proxies: ["browser", "device"], methods: { device: ["GET"] } },
   {
     match: "pattern",
     pattern: /^\/api\/tenko\/equipment-failures\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     binding: "ALC_TENKO",
     host: "alc-tenko",
-    proxies: ["browser"],
+    proxies: ["browser", "rpc"],
+    methods: { rpc: ["PUT"] },
   },
   // 機器故障の変更前の行 (解決の記録のたびに DB の trigger が残す。読み取りだけ)
   {
