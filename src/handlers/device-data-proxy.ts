@@ -857,13 +857,13 @@ const CAM_HOST_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
 ];
 
 /**
- * AlcoholChecker (Android) が自分の宛先・版・見張りの状態を報告し、設定を読む口 (Refs ippoan/alc-app#1340)。
+ * AlcoholChecker (Android) が自分の宛先・版・見張りの状態と、席の警報が「届いた」「止めた」を報告し、設定を読む口 (Refs ippoan/alc-app#1340)。
  * 端末登録で出る鍵の role は既定の `device-uploader` で、車検証の取り込みの鍵と同じ。`/alc-proxy` は端末の鍵を
- * 401 にするので、ここに開けないと着信の宛先 (FCM) も登録できない。**取り込みの鍵でもこの 4 つが通る**うえ、本文・path の
+ * 401 にするので、ここに開けないと着信の宛先 (FCM) も登録できない。**取り込みの鍵でもこの 5 つが通る**うえ、本文・path の
  * device_id が鍵の持ち主の端末かはここで照合していない。method まで縛るため `ROLE_PATH_ALLOWLIST` (`/api/files`) と分ける。
  */
 const UPLOADER_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
-  { method: "PUT", pattern: /^\/api\/devices\/(register-fcm-token|report-version|report-watchdog)$/ },
+  { method: "PUT", pattern: /^\/api\/devices\/(register-fcm-token|report-version|report-watchdog|seat-alarm-receipt)$/ },
   { method: "GET", pattern: new RegExp(`^/api/devices/settings/${UUID_SEGMENT}$`) },
 ];
 

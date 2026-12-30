@@ -3542,6 +3542,8 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
     ["/api/devices/fcm-dismiss-test", "POST", ["internal"]],
     [`/api/devices/${ID}/seat-alarm-test`, "POST", ["browser"]],
     ["/api/devices/seat-alarm-stop", "POST", ["browser"]],
+    ["/api/devices/seat-alarm-deliveries", "GET", ["browser"]],
+    ["/api/devices/seat-alarm-receipt", "PUT", ["device"]],
     [`/api/internal/devices/${ID}/pairing-tenant`, "GET", ["internal"]],
   ];
 
@@ -3585,6 +3587,8 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
       "/api/devices/not-a-uuid/seat-alarm-test",
       "/api/devices/seat-alarm-stopx",
       "/api/devices/seat-alarm-notify",
+      "/api/devices/seat-alarm-receiptx",
+      "/api/devices/seat-alarm-deliveriesx",
       "/api/devices/trigger-updatex",
       "/api/devices/trigger-update-dev",
       "/api/devices/re-pairx",
@@ -3684,6 +3688,8 @@ describe("端末の登録・管理・報告 → ALC_DEVICES binding (W6b-a、Ref
       ["/api/devices/trigger-update", "browser", "GET"],
       [`/api/devices/${ID}/seat-alarm-test`, "browser", "GET"],
       ["/api/devices/seat-alarm-stop", "browser", "GET"],
+      ["/api/devices/seat-alarm-deliveries", "browser", "POST"],
+      ["/api/devices/seat-alarm-receipt", "device", "GET"],
       ["/api/devices/fcm-dismiss-test", "internal", "GET"],
     ] as const) {
       expect(resolveAlcBinding(path, env, proxy, method), `${proxy} ${method} ${path}`).toBeNull();
