@@ -142,6 +142,10 @@ export type AlcBindingRoute = AlcRouteMatch & {
  * `POST /api/devices/fcm-dismiss-test`。共有の秘密 (`X-Internal-Secret`) を照合する 3 口 (`fcm-notify-call`・
  * `test-fcm-all-exclude`・`trigger-update-dev`) は足さない (本番にその秘密が無く今も使えない。前の 2 つは cf-alc-signaling が
  * Cloud Run を直接呼び、この表を通らない)。
+ * 席の警報 (Refs ippoan/alc-app#1340) は画面用の 3 口 (`POST /api/devices/{uuid}/seat-alarm-test`・
+ * `POST /api/devices/seat-alarm-stop`・送った記録の一覧 `GET /api/devices/seat-alarm-deliveries`) と、AlcoholChecker の
+ * 「届いた」「止めた」の報告 `PUT /api/devices/seat-alarm-receipt` (端末用) だけを回す。鳴らす口 `seat-alarm-notify` は足さない (内部専用。
+ * cf-alc-recorder が Service Binding で直接呼び、この表を通らない)。
  * 点呼の読み取りと管理 (W7a、Refs ippoan/rust-alc-api#680) は `alc-tenko` へ回す。記録の一覧・CSV、予定 (一覧・作成・一括・
  * 1 件・更新・削除・乗務員の未消費の予定)、基準値、機器故障、webhook の設定と配信の記録、ダッシュボード、日々の健康状態、
  * 乗務員情報、点呼の電話の番号・乗務員 (画面用。端末用は device-data-proxy の role の表にある口だけ) と、点呼の電話の
@@ -635,6 +639,18 @@ export const ALC_BINDING_ROUTES: ReadonlyArray<AlcBindingRoute> = [
   { match: "exact", path: "/api/devices/test-fcm-all", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"], methods: { browser: ["POST"] } },
   { match: "exact", path: "/api/devices/trigger-update", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"], methods: { browser: ["POST"] } },
   { match: "exact", path: "/api/devices/fcm-dismiss-test", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["internal"], methods: { internal: ["POST"] } },
+  // 席の警報 (Refs ippoan/alc-app#1340)。画面用の「試す」「全部止める」「記録」と、端末用の報告だけ (seat-alarm-notify は内部専用なので載せない)
+  {
+    match: "pattern",
+    pattern: /^\/api\/devices\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/seat-alarm-test$/i,
+    binding: "ALC_DEVICES",
+    host: "alc-devices",
+    proxies: ["browser"],
+    methods: { browser: ["POST"] },
+  },
+  { match: "exact", path: "/api/devices/seat-alarm-stop", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"], methods: { browser: ["POST"] } },
+  { match: "exact", path: "/api/devices/seat-alarm-deliveries", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["browser"], methods: { browser: ["GET"] } },
+  { match: "exact", path: "/api/devices/seat-alarm-receipt", binding: "ALC_DEVICES", host: "alc-devices", proxies: ["device"], methods: { device: ["PUT"] } },
   // auth-worker 自身の pairing-tenant の問い合わせ (lib/alc-internal.ts。proxy の種別は internal として引く)
   {
     match: "pattern",

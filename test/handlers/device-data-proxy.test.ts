@@ -407,7 +407,7 @@ describe("device-uploader role (carins の車検証 upload、Refs ippoan/nuxt-pw
 
   // AlcoholChecker の端末登録で出る鍵もこの role (Refs ippoan/alc-app#1340)
   const SETTINGS = "/api/devices/settings/0b9f5a52-6a1e-4c1b-9d2a-3f4e5d6c7b8a";
-  const REPORTS = ["register-fcm-token", "report-version", "report-watchdog"].map((n) => `/api/devices/${n}`);
+  const REPORTS = ["register-fcm-token", "report-version", "report-watchdog", "seat-alarm-receipt"].map((n) => `/api/devices/${n}`);
   const OPEN = [...REPORTS.map((p) => ["PUT", p] as const), ["GET", SETTINGS] as const];
 
   it.each(OPEN)("AlcoholChecker の %s %s を forward する", async (method, path) => {
@@ -432,6 +432,9 @@ describe("device-uploader role (carins の車検証 upload、Refs ippoan/nuxt-pw
       ["GET", "/api/devices"],
       ["PUT", "/api/devices/update-last-login"],
       ["POST", "/api/devices/trigger-update"],
+      ["GET", "/api/devices/seat-alarm-deliveries"],
+      ["POST", "/api/devices/seat-alarm-notify"],
+      ["POST", "/api/devices/seat-alarm-stop"],
     ] as const) {
       const res = await handleDeviceDataProxy(req(`/device-data-proxy${path}`, { method, token: await uploaderToken() }), env());
       expect(res.status, `${method} ${path}`).toBe(403);
