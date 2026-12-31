@@ -2099,6 +2099,63 @@ describe("POST /mcp/tools — get_device_log", () => {
       expect(rec.calls).toHaveLength(0);
     });
 
+    describe("env_sensor_history (環境センサーの履歴)", () => {
+      const END = Date.parse("2026-12-31T18:00:00+09:00");
+      function sensorEnv() {
+        const env = logEnv(undefined);
+        const rpc = {
+          devices: vi.fn(async () => [
+            { id: "00000000000a", name: "釧路", last_seen_at: 1 },
+            { id: "00000000000b", name: "帯広", last_seen_at: null },
+          ]),
+          history: vi.fn(async (_t: string, id: string) =>
+            id === "00000000000a" ? ([[END - 1_800_000, 19.1, 50, null]] as Array<[number, number, number, null]>) : null,
+          ),
+        };
+        env.ENV_SENSOR = rpc;
+        return { env, rpc };
+      }
+
+      it("既定は全台・直近 24 時間・30 分ごと。時刻は JST", async () => {
+        const { env, rpc } = sensorEnv();
+        const before = Date.now();
+        expect(parsed(resultOf(await call(env, "env_sensor_history", {})))).toEqual({
+          columns: ["time_jst", "temperature_c", "humidity_pct", "pressure_hpa"],
+          devices: [
+            { id: "00000000000a", name: "釧路", rows: [["2026-12-31 17:30", 19.1, 50, null]] },
+            { id: "00000000000b", name: "帯広", rows: [] },
+          ],
+        });
+        const [tenant, id, from, to, step] = rpc.history.mock.calls[0] as unknown as [string, string, number, number, number];
+        expect([tenant, id, to - from, step]).toEqual([TENANT_ID, "00000000000a", 86_400_000, 1_800_000]);
+        expect(to).toBeGreaterThanOrEqual(before);
+      });
+
+      it("端末 (名前か id)・期間・間隔を選べる。知らない端末は一覧を添えて返す", async () => {
+        const one = sensorEnv();
+        await call(one.env, "env_sensor_history", { device: "帯広", hours: 1, step_minutes: 1, end: "2026-12-31T18:00:00+09:00" });
+        expect(one.rpc.history.mock.calls).toEqual([[TENANT_ID, "00000000000b", END - 3_600_000, END, 60_000]]);
+        const byId = sensorEnv();
+        await call(byId.env, "env_sensor_history", { device: "00000000000b" });
+        expect(byId.rpc.history.mock.calls.map((c) => c[1])).toEqual(["00000000000b"]);
+        expect(parsed(resultOf(await call(sensorEnv().env, "env_sensor_history", { device: "札幌" })))).toEqual({
+          error: "device_not_found",
+          devices: [{ id: "00000000000a", name: "釧路" }, { id: "00000000000b", name: "帯広" }],
+        });
+      });
+
+      it("引数の形・行数の上限・allowlist を確かめ、binding が無ければ error", async () => {
+        const { env, rpc } = sensorEnv();
+        for (const bad of [{ device: 1 }, { hours: 0 }, { hours: 745 }, { step_minutes: 0.5 }, { hours: 744, step_minutes: 1 }, { end: "2026-12-31" }]) {
+          expect(resultOf(await call(env, "env_sensor_history", bad)).isError, JSON.stringify(bad)).toBe(true);
+        }
+        const denied = resultOf(await call(env, "env_sensor_history", {}, { email: "someone-else@example.com" }));
+        expect(denied.content[0]!.text).toContain("not_in_allowlist");
+        expect(rpc.devices).not.toHaveBeenCalled();
+        expect(parsed(resultOf(await call(logEnv(undefined), "env_sensor_history", {})))).toEqual({ error: "env_sensor_unavailable" });
+      });
+    });
+
     describe("vein_station_log (診断ログの読み出し)", () => {
       const LOG = { device_id: "alarm:0123456789abcdef", objects: 1, lines: ["12/11 10:00:00.000 EVT x"], truncated: false };
       function logRecorder(res: () => Response = () => new Response(JSON.stringify(LOG), { status: 200 })) {
