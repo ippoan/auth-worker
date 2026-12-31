@@ -213,6 +213,15 @@ export { VehicleDocumentEntrypoint } from "./vehicle-document-entrypoint";
 import type { SecretBinding } from "./lib/secret";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
 
+/** `env-sensor` の `Alc` のうち、ここで呼ぶ口 (ippoan/env-sensor `src/index.ts` と揃える)。時刻は epoch ms */
+export interface EnvSensorRpc {
+  devices(tenantId: string): Promise<Array<{ id: string; name: string; last_seen_at: number | null }>>;
+  /** 校正済みの [時刻, 温度, 湿度, 気圧]。`stepMs` ごとの平均。端末が無ければ null */
+  history(tenantId: string, id: string, from: number, to: number, stepMs: number): Promise<
+    Array<[number, number | null, number | null, number | null]> | null
+  >;
+}
+
 export interface Env {
   /** Refs #206: `.dev.vars` 由来 prod secret 一式を CF Secrets Store binding に移行
    *  (PR #205)。`string` (vitest / `wrangler dev`) と `SecretsStoreSecret`
@@ -353,6 +362,9 @@ export interface Env {
    *  `/m/fuel-utran/*` (`handlers/machine-relay.ts`) が Basic を照合したあと `/machine/fuel-utran/*` へ中継する。
    *  未定義なら `/api/fuel/*` は 404、`/m/fuel-utran/*` は Basic が通っても 503。 */
   FUEL_WORKER?: Fetcher;
+  /** 環境センサーの worker (`env-sensor`) の RPC `Alc` への service binding。MCP `env_sensor_history` だけが呼ぶ。
+   *  未定義 (staging) なら error を返す。 */
+  ENV_SENSOR?: EnvSensorRpc;
   /** alc-auth-worker (`ippoan/alc-auth-worker`) への service binding。機械用資格情報
    *  (`lib/machine-credential.ts`) の表 `alc_api.machine_credentials` を内部口
    *  (`X-Internal-Shared-Secret` 付き) で読み書きする。未定義なら資格情報の発行・一覧・失効・照合は

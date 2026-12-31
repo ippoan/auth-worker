@@ -247,6 +247,13 @@ service = "alc-cam-sd-ingest"
 binding = "FUEL_WORKER"
 service = "rust-fuel-worker"
 
+# env-sensor (ippoan/env-sensor)。環境センサー端末の測定の履歴を MCP `env_sensor_history` が RPC で読む。
+# staging の worker は無いので env.staging には bind しない (staging の tool は error を返す)。
+[[services]]
+binding = "ENV_SENSOR"
+service = "env-sensor"
+entrypoint = "Alc"
+
 # alc-auth-worker (ippoan/alc-auth-worker、ohishi-exp/rust-leave-worker#1)。機械用資格情報の表
 # alc_api.machine_credentials を内部口 (X-Internal-Shared-Secret 付き) で読み書きする (src/lib/machine-credential.ts)。
 # alc-auth-worker は workers_dev = false・route なしで、届く経路はこの binding だけ。staging は alc-auth-worker-staging。

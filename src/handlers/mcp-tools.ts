@@ -32,6 +32,7 @@
  *     登録簿のラベルを合わせる。alc-app の /api/firmware/devices と同じ項目) は `mcp.read` + dev-login allowlist
  *   - `vein_station_log` (キオスクが R2 に溜めた Vein Station のシリアルの行を、端末・時間・語で絞って読む。
  *     recorder の GET /tenants/:t/device-log) は `mcp.read` + dev-login allowlist
+ *   - `env_sensor_history` (環境センサー端末の温度・湿度・気圧の履歴。env-sensor の RPC) は `mcp.read` + dev-login allowlist
  *   - `serial_ota_device` (Vein Station / CoreS3 の 1 台へシリアル OTA の合図。target は最後の報告の kind から
  *     引き、ota-status が取れなければ送らない。alc-app の /api/firmware/update と同じ) は `mcp.write` +
  *     dev-login allowlist
@@ -200,6 +201,11 @@ interface JsonRpcError {
 }
 
 type JsonRpcResponse = JsonRpcSuccess | JsonRpcError;
+
+/** `env_sensor_history` が 1 回に返す 1 台あたりの行数の上限。 */
+const ENV_HISTORY_MAX_ROWS = 1500;
+/** epoch ms → JST の `YYYY-MM-DD HH:MM`。 */
+const jstMinute = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
 
 /** `tool.call` に渡す実行 context。 */
 interface ToolCallCtx {
@@ -1132,6 +1138,64 @@ const TOOLS: ToolDef[] = [
       };
       return {
         devices: status.devices.map((d) => ({ ...d, label: labelOf(d["device_id"]) })),
+      };
+    },
+  },
+  {
+    name: "env_sensor_history",
+    description:
+      "Temperature, humidity and air pressure history of your tenant's environment sensors (calibrated values), " +
+      "averaged per `step_minutes` (1 = every measurement, sent once a minute). Returns " +
+      "`{columns, devices: [{id, name, rows}]}`; each row is [JST time `YYYY-MM-DD HH:MM`, ℃, %RH, hPa], oldest first; " +
+      "minutes without measurements have no row. Without arguments: all sensors, last 24 hours, every 30 minutes. " +
+      "Read-only. Same allowlist gate as issue_dev_token.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        device: { type: "string", description: "Sensor id or exact name; omit for all sensors" },
+        hours: { type: "integer", minimum: 1, maximum: 744, description: "Length of the period (default 24)" },
+        end: { type: "string", description: "End of the period, RFC 3339 with offset (default now)" },
+        step_minutes: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1440,
+          description: `Averaging interval (default 30). hours * 60 / step_minutes must be <= ${ENV_HISTORY_MAX_ROWS}`,
+        },
+      },
+      additionalProperties: false,
+    },
+    requiredScope: "mcp.read",
+    requiresGithubToken: false,
+    call: async (args, ctx) => {
+      const { device, hours = 24, end, step_minutes: step = 30 } = args;
+      const inRange = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
+      if (device !== undefined && typeof device !== "string") throw new DevLoginError(400, "device must be a string");
+      if (!inRange(hours, 744)) throw new DevLoginError(400, "hours must be an integer 1..744");
+      if (!inRange(step, 1440)) throw new DevLoginError(400, "step_minutes must be an integer 1..1440");
+      if ((hours * 60) / step > ENV_HISTORY_MAX_ROWS) throw new DevLoginError(400, "too many rows: use a larger step_minutes");
+      if (end !== undefined && !EQUIPMENT_FAILURE_CHECKS.time.ok(end)) {
+        throw new DevLoginError(400, "end must be an RFC 3339 timestamp");
+      }
+      const resolved = await resolveTenantId(ctx.env, ctx.payload);
+      if (resolved.kind === "error") throw new DevLoginError(resolved.status, resolved.error);
+      const tenantId = resolved.user.tenant_id;
+      const rpc = ctx.env.ENV_SENSOR;
+      if (!rpc) return { error: "env_sensor_unavailable" };
+
+      const to = end === undefined ? Date.now() : Date.parse(end as string);
+      const all = await rpc.devices(tenantId);
+      const wanted = all.filter((d) => device === undefined || d.id === device || d.name === device);
+      if (device !== undefined && wanted.length === 0) {
+        return { error: "device_not_found", devices: all.map(({ id, name }) => ({ id, name })) };
+      }
+      return {
+        columns: ["time_jst", "temperature_c", "humidity_pct", "pressure_hpa"],
+        devices: await Promise.all(
+          wanted.map(async ({ id, name }) => {
+            const rows = (await rpc.history(tenantId, id, to - hours * 3600_000, to, step * 60_000)) ?? [];
+            return { id, name, rows: rows.map(([t, ...values]) => [jstMinute(t), ...values]) };
+          }),
+        ),
       };
     },
   },
